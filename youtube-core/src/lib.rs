@@ -6,13 +6,17 @@
 //! trending/browse, video details (+ recommendations), player streams,
 //! channel videos.
 
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 use rustypipe::client::RustyPipe;
+use rustypipe::model::paginator::Paginator;
 use rustypipe::model::richtext::ToPlaintext;
 use rustypipe::param::{Country, Language};
 use rustypipe::model::{Thumbnail, VideoItem, YouTubeItem};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -26,7 +30,7 @@ pub type CoreResult<T> = Result<T, CoreError>;
 
 // ---------- DTOs (the JSON contract with the frontend) ----------
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VideoDto {
     pub id: String,
     pub title: String,
@@ -41,14 +45,17 @@ pub struct VideoDto {
     pub is_short: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HomeDto {
     pub videos: Vec<VideoDto>,
     /// "trending" (real YouTube trending) or "discover" (category-search mix fallback)
     pub source: String,
+    /// Opaque continuation for the next Home page; null when exhausted.
+    #[serde(default)]
+    pub next_page: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChannelHitDto {
     pub id: String,
     pub name: String,
@@ -57,14 +64,14 @@ pub struct ChannelHitDto {
     pub subscriber_count: Option<u64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchDto {
     pub videos: Vec<VideoDto>,
     pub channels: Vec<ChannelHitDto>,
     pub corrected_query: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VideoDetailsDto {
     pub id: String,
     pub title: String,
@@ -80,7 +87,7 @@ pub struct VideoDetailsDto {
     pub recommended: Vec<VideoDto>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StreamDto {
     pub url: String,
     pub itag: u32,
@@ -93,14 +100,22 @@ pub struct StreamDto {
     pub has_audio: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AudioStreamDto {
     pub url: String,
     pub mime: String,
     pub bitrate: u32,
+    /// Fix G18: track language ("en", "de", …) when YouTube
+    /// reports multiple audio tracks.
+    pub language: Option<String>,
+    /// True for the video's original audio (never an auto-dub).
+    /// Single-track videos report no track → original.
+    pub is_original: bool,
+    /// YouTube's default track for the fetching client.
+    pub is_default: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlayerStreamsDto {
     /// Best progressive (audio+video) stream for plain HTML5 playback, if any.
     pub progressive: Option<StreamDto>,
@@ -111,7 +126,7 @@ pub struct PlayerStreamsDto {
     pub expires_in_seconds: u32,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChannelDto {
     pub id: String,
     pub name: String,
@@ -139,7 +154,11 @@ fn video_dto(v: &VideoItem) -> VideoDto {
         title: v.name.clone(),
         thumbnail: best_thumb(&v.thumbnail),
         duration_secs: v.duration,
-        channel_id: v.channel.as_ref().map(|c| c.id.clone()),
+        channel_id: v
+            .channel
+            .as_ref()
+            .map(|c| c.id.clone())
+            .filter(|id| !id.is_empty()),
         channel_name: v.channel.as_ref().map(|c| c.name.clone()),
         channel_avatar: v.channel.as_ref().and_then(|c| best_thumb(&c.avatar)),
         view_count: v.view_count,
@@ -151,8 +170,22 @@ fn video_dto(v: &VideoItem) -> VideoDto {
 
 // ---------- Core ----------
 
+struct HomePool {
+    paginator: Paginator<YouTubeItem>,
+    buffer: VecDeque<VideoDto>,
+}
+
+struct HomeFeedState {
+    pools: Vec<HomePool>,
+    seen: HashSet<String>,
+    source: String,
+    discover_started: bool,
+}
+
 pub struct Core {
     rp: RustyPipe,
+    home_pages: Mutex<HashMap<String, HomeFeedState>>,
+    next_home_page_id: AtomicU64,
 }
 
 impl Core {
@@ -166,15 +199,34 @@ impl Core {
         let rp = builder
             .build()
             .map_err(|e| CoreError::Init(e.to_string()))?;
-        Ok(Self { rp })
+        Ok(Self {
+            rp,
+            home_pages: Mutex::new(HashMap::new()),
+            next_home_page_id: AtomicU64::new(1),
+        })
     }
 
     pub async fn search_suggestions(&self, query: &str) -> CoreResult<Vec<String>> {
         Ok(self.rp.query().search_suggestion(query).await?)
     }
 
-    pub async fn search(&self, query: &str) -> CoreResult<SearchDto> {
-        let res = self.rp.query().search::<YouTubeItem, _>(query).await?;
+    pub async fn search(&self, query: &str, filter: &str) -> CoreResult<SearchDto> {
+        // Fix G8: search filter chips map onto RustyPipe's
+        // SearchFilter (server-side filtering/sorting).
+        use rustypipe::param::search_filter::{Feature, ItemType, Length, Order, SearchFilter, UploadDate};
+        let f = SearchFilter::new();
+        let f = match filter {
+            "videos" => f.item_type(ItemType::Video),
+            "channels" => f.item_type(ItemType::Channel),
+            "newest" => f.sort(Order::Date),
+            "views" => f.sort(Order::Views),
+            "today" => f.date(UploadDate::Day),
+            "short" => f.length(Length::Short),
+            "long" => f.length(Length::Long),
+            "live" => f.feature(Feature::IsLive),
+            _ => f,
+        };
+        let res = self.rp.query().search_filter::<YouTubeItem, _>(query, &f).await?;
         let mut videos = Vec::new();
         let mut channels = Vec::new();
         for item in &res.items.items {
@@ -202,57 +254,188 @@ impl Core {
         Ok(items.iter().map(video_dto).collect())
     }
 
+    async fn discover_pools(&self) -> Vec<HomePool> {
+        const CATEGORIES: [&str; 5] = ["music", "gaming", "technology", "comedy", "news"];
+        let mut pools = Vec::new();
+        for cat in CATEGORIES {
+            if let Ok(res) = self.rp.query().search::<YouTubeItem, _>(cat).await {
+                let paginator = res.items;
+                let buffer = paginator
+                    .items
+                    .iter()
+                    .filter_map(|item| match item {
+                        YouTubeItem::Video(v) if !v.is_live => Some(video_dto(v)),
+                        _ => None,
+                    })
+                    .collect();
+                pools.push(HomePool { paginator, buffer });
+            }
+        }
+        pools
+    }
+
+    async fn refill_pool(&self, pool: &mut HomePool) -> bool {
+        if !pool.buffer.is_empty() {
+            return true;
+        }
+        match pool.paginator.next(&self.rp.query()).await {
+            Ok(Some(next)) => {
+                pool.buffer = next
+                    .items
+                    .iter()
+                    .filter_map(|item| match item {
+                        YouTubeItem::Video(v) if !v.is_live => Some(video_dto(v)),
+                        _ => None,
+                    })
+                    .collect();
+                pool.paginator = next;
+                !pool.buffer.is_empty() || pool.paginator.ctoken.is_some()
+            }
+            _ => false,
+        }
+    }
+
+    async fn fill_home_page(&self, state: &mut HomeFeedState, target: usize) -> Vec<VideoDto> {
+        if !state.discover_started {
+            state.pools = self.discover_pools().await;
+            state.discover_started = true;
+            if state.source == "trending" {
+                state.source = "discover".to_string();
+            }
+        }
+        let mut videos = Vec::new();
+        while videos.len() < target {
+            let mut progressed = false;
+            for pool in &mut state.pools {
+                if videos.len() >= target {
+                    break;
+                }
+                if pool.buffer.is_empty() {
+                    let _ = self.refill_pool(pool).await;
+                }
+                while let Some(video) = pool.buffer.pop_front() {
+                    progressed = true;
+                    if state.seen.insert(video.id.clone()) {
+                        videos.push(video);
+                        break;
+                    }
+                }
+            }
+            if !progressed {
+                break;
+            }
+        }
+        videos
+    }
+
+    fn home_has_more(state: &HomeFeedState) -> bool {
+        !state.discover_started
+            || state
+                .pools
+                .iter()
+                .any(|pool| !pool.buffer.is_empty() || pool.paginator.ctoken.is_some())
+    }
+
+    fn store_home_state(&self, state: HomeFeedState) -> Option<String> {
+        if !Self::home_has_more(&state) {
+            return None;
+        }
+        let id = self.next_home_page_id.fetch_add(1, Ordering::Relaxed);
+        let token = format!("home-{id}");
+        let mut pages = self.home_pages.lock().expect("home pages mutex poisoned");
+        if pages.len() >= 16 {
+            pages.clear();
+        }
+        pages.insert(token.clone(), state);
+        Some(token)
+    }
+
     /// Home feed: real trending when YouTube serves it; otherwise a
     /// "discover" mix built from broad category searches. The `source`
     /// field tells the UI which one it got so labelling stays honest.
     /// (Verified 2026-12-13: FEtrending browse currently returns
     /// HTTP 400 "invalid argument" for every client type.)
+    ///
+    /// Fix #7: pages are stateful. The first page returns an opaque
+    /// `next_page`; passing it back continues the same category
+    /// paginators, round-robin and deduped, so Home can scroll
+    /// endlessly instead of ending after the first mix.
     pub async fn home_feed(&self) -> CoreResult<HomeDto> {
+        self.home_feed_page(None).await
+    }
+
+    pub async fn home_feed_page(&self, next_page: Option<&str>) -> CoreResult<HomeDto> {
+        if let Some(token) = next_page.filter(|t| !t.is_empty()) {
+            let state = self
+                .home_pages
+                .lock()
+                .expect("home pages mutex poisoned")
+                .remove(token);
+            if let Some(mut state) = state {
+                let videos = self.fill_home_page(&mut state, 20).await;
+                let source = state.source.clone();
+                let next = if videos.is_empty() {
+                    None
+                } else {
+                    // Reinsert under the same token: it identifies the
+                    // feed session, and the state has advanced.
+                    if Self::home_has_more(&state) {
+                        self.home_pages
+                            .lock()
+                            .expect("home pages mutex poisoned")
+                            .insert(token.to_string(), state);
+                        Some(token.to_string())
+                    } else {
+                        None
+                    }
+                };
+                return Ok(HomeDto {
+                    videos,
+                    source,
+                    next_page: next,
+                });
+            }
+            // Unknown token (bridge/app restarted): fall through to a
+            // fresh first page; the UI dedupes and continues from the
+            // new token.
+        }
+
         match self.trending().await {
             Ok(videos) if !videos.is_empty() => {
+                let seen = videos.iter().map(|v| v.id.clone()).collect();
+                let state = HomeFeedState {
+                    pools: Vec::new(),
+                    seen,
+                    source: "trending".to_string(),
+                    discover_started: false,
+                };
+                let next = self.store_home_state(state);
                 return Ok(HomeDto {
                     videos,
                     source: "trending".to_string(),
-                })
+                    next_page: next,
+                });
             }
             _ => {}
         }
-        const CATEGORIES: [&str; 5] = ["music", "gaming", "technology", "comedy", "news"];
-        let mut pools: Vec<Vec<VideoDto>> = Vec::new();
-        for cat in CATEGORIES {
-            if let Ok(s) = self.search(cat).await {
-                // Livestreams are weak on the iOS player path (0 streams in
-                // spike tests) — keep them out of the playable home shelf.
-                pools.push(s.videos.into_iter().filter(|v| !v.is_live).collect());
-            }
-        }
-        // Round-robin merge with dedupe.
-        let mut seen = std::collections::HashSet::new();
-        let mut videos = Vec::new();
-        let mut idx = 0;
-        loop {
-            let mut added = false;
-            for pool in &pools {
-                if let Some(v) = pool.get(idx) {
-                    if seen.insert(v.id.clone()) {
-                        videos.push(v.clone());
-                    }
-                    added = true;
-                }
-            }
-            if !added || videos.len() >= 40 {
-                break;
-            }
-            idx += 1;
-        }
+
+        let mut state = HomeFeedState {
+            pools: Vec::new(),
+            seen: HashSet::new(),
+            source: "discover".to_string(),
+            discover_started: false,
+        };
+        let videos = self.fill_home_page(&mut state, 24).await;
         if videos.is_empty() {
             return Err(CoreError::Init(
                 "trending unavailable and discover fallback returned nothing".to_string(),
             ));
         }
+        let next = self.store_home_state(state);
         Ok(HomeDto {
             videos,
             source: "discover".to_string(),
+            next_page: next,
         })
     }
 
@@ -303,10 +486,24 @@ impl Core {
         let audio_streams: Vec<AudioStreamDto> = p
             .audio_streams
             .iter()
-            .map(|s| AudioStreamDto {
-                url: s.url.clone(),
-                mime: s.mime.clone(),
-                bitrate: s.bitrate,
+            .map(|s| {
+                use rustypipe::model::AudioTrackType;
+                let (language, is_original, is_default) = match &s.track {
+                    Some(t) => (
+                        t.lang.clone(),
+                        matches!(t.track_type, None | Some(AudioTrackType::Original)),
+                        t.is_default,
+                    ),
+                    None => (None, true, true),
+                };
+                AudioStreamDto {
+                    url: s.url.clone(),
+                    mime: s.mime.clone(),
+                    bitrate: s.bitrate,
+                    language,
+                    is_original,
+                    is_default,
+                }
             })
             .collect();
 
@@ -331,16 +528,49 @@ impl Core {
 
     pub async fn channel_videos(&self, channel_id: &str) -> CoreResult<ChannelDto> {
         let c = self.rp.query().channel_videos(channel_id).await?;
+        // Fix G3 (2026-12-13): the channel header's subscriber part
+        // no longer survives RustyPipe's metadata deserialization
+        // (only the "N videos" part does), so the header parse
+        // reported the video count as subscribers. The about view
+        // model carries explicit subscriber/video count texts —
+        // use it as the single source of truth when available.
+        let info = self.rp.query().channel_info(channel_id).await.ok();
         Ok(ChannelDto {
             id: c.id.clone(),
             name: c.name.clone(),
             handle: c.handle.clone(),
             avatar: best_thumb(&c.avatar),
             banner: best_thumb(&c.banner),
-            subscriber_count: c.subscriber_count,
-            video_count: c.video_count,
+            subscriber_count: info
+                .as_ref()
+                .and_then(|i| i.subscriber_count)
+                .or(c.subscriber_count),
+            video_count: info
+                .as_ref()
+                .and_then(|i| i.video_count)
+                .or(c.video_count),
             description: c.description.clone(),
-            videos: c.content.items.iter().map(video_dto).collect(),
+            // Fix G5: channel-tab items carry no channel tag; fill
+            // it from the channel itself so cards/history never
+            // render a placeholder channel.
+            videos: c
+                .content
+                .items
+                .iter()
+                .map(|v| {
+                    let mut d = video_dto(v);
+                    if d.channel_id.is_none() {
+                        d.channel_id = Some(c.id.clone());
+                    }
+                    if d.channel_name.is_none() {
+                        d.channel_name = Some(c.name.clone());
+                    }
+                    if d.channel_avatar.is_none() {
+                        d.channel_avatar = best_thumb(&c.avatar);
+                    }
+                    d
+                })
+                .collect(),
         })
     }
 }
