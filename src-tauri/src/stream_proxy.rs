@@ -7,9 +7,10 @@
 //! - `/mux/{token}` — YouTube now serves most videos as separate
 //!   video-only + audio-only streams. This endpoint remuxes the pair on
 //!   the fly with ffmpeg (`-c copy`, fragmented MP4) so a plain HTML5
-//!   <video> can play it. v1 limitation: no seeking inside a muxed
-//!   stream (the response is a live pipe, not range-addressable);
-//!   progressive streams keep full range/seek support.
+//!   <video> can play it. The mux response is a live pipe, not
+//!   range-addressable, so seeking/resuming a muxed stream re-muxes
+//!   from a start offset (Fix A: ffmpeg input seeking); progressive
+//!   streams keep full range/seek support.
 //!
 //! The frontend only ever sees tokenised 127.0.0.1 URLs.
 
@@ -28,7 +29,7 @@ use tokio::sync::RwLock;
 #[derive(Clone)]
 enum Entry {
     Direct(String),
-    Mux { video: String, audio: String },
+    Mux { video: String, audio: String, start_secs: f64 },
 }
 
 #[derive(Clone, Default)]
@@ -80,13 +81,14 @@ impl StreamProxy {
         format!("http://127.0.0.1:{port}/stream/{token}")
     }
 
-    pub async fn mux_url_for(&self, video: &str, audio: &str) -> String {
+    pub async fn mux_url_for(&self, video: &str, audio: &str, start_secs: f64) -> String {
         let token = format!("m{}", TOKEN_SEQ.fetch_add(1, Ordering::Relaxed));
         self.entries.write().await.insert(
             token.clone(),
             Entry::Mux {
                 video: video.to_string(),
                 audio: audio.to_string(),
+                start_secs: start_secs.max(0.0),
             },
         );
         let port = *self.port.read().await;
@@ -129,8 +131,8 @@ async fn handle(
         Some(Entry::Direct(upstream)) if kind == "stream" => {
             serve_direct(&mut write_half, &client, &upstream, range.as_deref()).await
         }
-        Some(Entry::Mux { video, audio }) if kind == "mux" => {
-            serve_mux(&mut write_half, &entries, port, &video, &audio).await
+        Some(Entry::Mux { video, audio, start_secs }) if kind == "mux" => {
+            serve_mux(&mut write_half, &entries, port, &video, &audio, start_secs).await
         }
         _ => {
             write_half
@@ -233,35 +235,55 @@ Connection: close
     write_half.write_all(head.as_bytes()).await?;
 
     let mut pos = start;
-    while pos <= end {
+    'chunks: while pos <= end {
         let chunk_end = (pos + CHUNK - 1).min(end);
-        let resp = client
-            .get(upstream)
-            .header(RANGE, format!("bytes={pos}-{chunk_end}"))
-            .send()
-            .await;
-        let resp = match resp {
-            Ok(r) if r.status().is_success() => r,
-            _ => break,
-        };
-        let mut stream = resp.bytes_stream();
-        let mut ok = true;
-        while let Some(chunk) = stream.next().await {
-            match chunk {
-                Ok(bytes) => {
-                    if write_half.write_all(&bytes).await.is_err() {
-                        ok = false;
+        // Fix A (2026-12-13): a single failed upstream chunk used to
+        // truncate the whole stream — ffmpeg saw EOF mid-video and the
+        // player died with a decode/"corrupt" error. Retry the chunk
+        // (refetching only the bytes not yet written) before giving up.
+        let mut written: u64 = 0;
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            let from = pos + written;
+            let resp = client
+                .get(upstream)
+                .header(RANGE, format!("bytes={from}-{chunk_end}"))
+                .send()
+                .await;
+            let resp = match resp {
+                Ok(r) if r.status().is_success() => r,
+                _ => {
+                    if attempt >= 3 {
+                        break 'chunks;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(300 * attempt)).await;
+                    continue;
+                }
+            };
+            let mut stream = resp.bytes_stream();
+            let mut failed = false;
+            while let Some(chunk) = stream.next().await {
+                match chunk {
+                    Ok(bytes) => {
+                        written += bytes.len() as u64;
+                        if write_half.write_all(&bytes).await.is_err() {
+                            break 'chunks;
+                        }
+                    }
+                    Err(_) => {
+                        failed = true;
                         break;
                     }
                 }
-                Err(_) => {
-                    ok = false;
-                    break;
-                }
             }
-        }
-        if !ok {
-            break;
+            if !failed {
+                break;
+            }
+            if attempt >= 3 {
+                break 'chunks;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(300 * attempt)).await;
         }
         pos = chunk_end + 1;
     }
@@ -275,6 +297,7 @@ async fn serve_mux(
     port: u16,
     video: &str,
     audio: &str,
+    start_secs: f64,
 ) -> std::io::Result<()> {
     // Feed ffmpeg through our own chunked direct proxy: ffmpeg's HTTP
     // client asks googlevideo for open-ended ranges and gets 403, while
@@ -288,19 +311,32 @@ async fn serve_mux(
     }
     let vurl = format!("http://127.0.0.1:{port}/stream/{vtok}");
     let aurl = format!("http://127.0.0.1:{port}/stream/{atok}");
-    let mut child = match tokio::process::Command::new("ffmpeg")
-        .args([
-            "-hide_banner",
-            "-loglevel", "error",
-            "-i", &vurl,
-            "-i", &aurl,
-            "-map", "0:v:0",
-            "-map", "1:a:0",
-            "-c", "copy",
-            "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-            "-f", "mp4",
-            "pipe:1",
-        ])
+    // Fix A (2026-12-13): input seeking (`-ss` before each input) lets
+    // the player resume/remux from any position — the recovery path
+    // for a remux pipe that stalls or ends early, and the seek path
+    // for muxed streams. The direct proxy below is range-capable, so
+    // ffmpeg's seek reads are served in capped chunks as usual.
+    let ss = format!("{:.3}", start_secs.max(0.0));
+    let mut cmd = tokio::process::Command::new("ffmpeg");
+    cmd.args(["-hide_banner", "-loglevel", "error"]);
+    if start_secs > 0.0 {
+        cmd.args(["-ss", &ss]);
+    }
+    cmd.args(["-i", &vurl]);
+    if start_secs > 0.0 {
+        cmd.args(["-ss", &ss]);
+    }
+    cmd.args([
+        "-i", &aurl,
+        "-map", "0:v:0",
+        "-map", "1:a:0",
+        "-c", "copy",
+        "-avoid_negative_ts", "make_zero",
+        "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+        "-f", "mp4",
+        "pipe:1",
+    ]);
+    let mut child = match cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true)
