@@ -73,8 +73,8 @@ jobs:
         run: |
           sdkmanager --install \
             "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0" \
+            "platforms;android-37.0" \
+            "build-tools;36.0.0" \
             "ndk;${NDK_VERSION}"
           echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
@@ -146,11 +146,14 @@ jobs:
               print("debug signing already patched")
           PY
 
+      - name: Install libclang (bindgen for rquickjs-sys)
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+
+      - name: Set bindgen sysroot for Android
+        run: echo "BINDGEN_EXTRA_CLANG_ARGS=--sysroot=$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot --target=aarch64-linux-android29" >> $GITHUB_ENV
+
       - name: Build debug APK (arm64)
-        run: |
-          export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
-          export LIBCLANG_PATH="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/lib"
-          npx tauri android build --debug --apk --target aarch64 --ci
+        run: npx tauri android build --debug --apk --target aarch64 --ci
 
       - name: Stage APK
         id: apk
