@@ -4,7 +4,9 @@ use serde_with::{
 };
 use time::OffsetDateTime;
 
-use super::{ChannelBadge, ContentImage, ContinuationItemRenderer, PhMetadataView, Thumbnails};
+use super::{
+    ChannelBadge, ContentImage, ContinuationItemRenderer, MetadataPart, PhMetadataView, Thumbnails,
+};
 use crate::{
     model::{Channel, ChannelItem, ChannelTag, PlaylistItem, VideoItem, YouTubeItem},
     param::Language,
@@ -730,60 +732,76 @@ impl<T> YouTubeListMapper<T> {
                     channel: self.channel.clone(),
                     video_count: tn
                         .overlays
-                        .first()
-                        .and_then(|ol| {
-                            ol.thumbnail_overlay_badge_view_model
-                                .thumbnail_badges
-                                .first()
-                        })
-                        .and_then(|badge| {
-                            util::parse_numeric(&badge.thumbnail_badge_view_model.text).ok()
-                        }),
+                        .iter()
+                        .flat_map(|ol| ol.badge_texts.iter())
+                        .find_map(|t| util::parse_numeric(t).ok()),
                 }))
             }
             LockupContentType::LockupContentTypeVideo => {
-                let mut mdr = md
+                // TubeOra fix (G5, 2026-12-13): classify metadata
+                // parts by content instead of row position. Channel
+                // tab lockups carry a single views/date row (no
+                // channel row), so the positional parse dropped
+                // views, date and duration on channel cards.
+                let parts: Vec<MetadataPart> = md
                     .metadata
                     .content_metadata_view_model
                     .metadata_rows
-                    .into_iter();
-                let channel = mdr
-                    .next()
-                    .and_then(|r| r.metadata_parts.into_iter().next())
-                    .and_then(|p| ChannelTag::try_from(p.into_text_component()).ok());
-                let (view_count, publish_date_txt) = mdr
-                    .next()
-                    .map(|metadata_row| {
-                        let mut parts = metadata_row.metadata_parts.into_iter();
-                        let p1 = parts.next();
-                        let p2 = parts.next();
-                        (
-                            p1.and_then(|p| {
-                                util::parse_large_numstr_or_warn(
-                                    p.as_str(),
-                                    self.lang,
-                                    &mut self.warnings,
-                                )
-                            }),
-                            p2.map(|p2| p2.into_text_component().into_string()),
-                        )
-                    })
-                    .unwrap_or_default();
+                    .into_iter()
+                    .flat_map(|r| r.metadata_parts.into_iter())
+                    .collect();
+                let mut channel = None;
+                let mut view_count = None;
+                let mut publish_date_txt = None;
+                for part in parts {
+                    let text = part.as_str().to_owned();
+                    let lower = text.to_lowercase();
+                    // Recommended lockups give bare counts ("3.9M")
+                    // with no "views" word (G6).
+                    let bare_count = {
+                        let t = text.trim();
+                        !t.is_empty()
+                            && t.chars().next().is_some_and(|c| c.is_ascii_digit())
+                            && t.chars()
+                                .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | 'K' | 'M' | 'B'))
+                    };
+                    if lower.contains("view") || lower.contains("watching") || bare_count {
+                        view_count = util::parse_large_numstr_or_warn(
+                            &text,
+                            self.lang,
+                            &mut self.warnings,
+                        );
+                    } else if lower.contains("ago") || lower.contains("streamed") || lower.contains("premiered") {
+                        publish_date_txt = Some(text);
+                    } else if channel.is_none() {
+                        // G6: recommended lockups carry the channel
+                        // name with no browse endpoint. Keep the
+                        // name (empty id) so cards can show it;
+                        // consumers treat empty id as unknown.
+                        channel = ChannelTag::try_from(part.into_text_component()).ok().or_else(|| {
+                            if text.trim().is_empty() {
+                                None
+                            } else {
+                                Some(ChannelTag {
+                                    id: String::new(),
+                                    name: text.clone(),
+                                    avatar: Vec::new(),
+                                    verification: crate::model::Verification::None,
+                                    subscriber_count: None,
+                                })
+                            }
+                        });
+                    }
+                }
 
                 Some(YouTubeItem::Video(VideoItem {
                     id: lockup.content_id,
                     name: md.title,
                     duration: tn
                         .overlays
-                        .first()
-                        .and_then(|ol| {
-                            ol.thumbnail_overlay_badge_view_model
-                                .thumbnail_badges
-                                .first()
-                        })
-                        .and_then(|badge| {
-                            util::parse_video_length(&badge.thumbnail_badge_view_model.text)
-                        }),
+                        .iter()
+                        .flat_map(|ol| ol.badge_texts.iter())
+                        .find_map(|t| util::parse_video_length(t)),
                     thumbnail: tn.image.into(),
                     channel,
                     publish_date: publish_date_txt.as_deref().and_then(|t| {

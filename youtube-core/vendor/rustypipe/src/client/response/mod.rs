@@ -645,15 +645,100 @@ pub(crate) struct PhMetadataRow {
     pub metadata_parts: Vec<MetadataPart>,
 }
 
-#[serde_as]
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub(crate) enum MetadataPart {
-    Text(#[serde_as(as = "AttributedText")] TextComponent),
-    #[serde(rename_all = "camelCase")]
+    Text(TextComponent),
     AvatarStack {
         avatar_stack_view_model: TextComponentBox,
     },
+}
+
+// TubeOra fix (G5, 2026-12-13): metadata parts whose shape drifted
+// from the typed variants (e.g. the publish-date part on channel
+// lockups) were silently dropped by VecSkipError. Parse manually:
+// try the typed shapes first, then fall back to extracting the
+// first "content"/"text" string found in the part.
+impl<'de> Deserialize<'de> for MetadataPart {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        use serde::de::IntoDeserializer;
+        use serde_with::DeserializeAs;
+        let v = serde_json::Value::deserialize(deserializer)?;
+        if let Some(text) = v.get("text") {
+            // TubeOra fix (G6, 2026-12-13): channel parts on
+            // recommended lockups carry their browse endpoint in a
+            // command run the typed AttributedText parse drops,
+            // losing the channel entirely. Recover it directly.
+            if let (Some(browse_id), Some(content)) = (
+                find_string_key(text, "browseId"),
+                text.get("content").and_then(|c| c.as_str()),
+            ) {
+                return Ok(MetadataPart::Text(TextComponent::Browse {
+                    text: content.to_owned(),
+                    page_type: crate::client::response::url_endpoint::PageType::Channel,
+                    browse_id,
+                    verification: crate::model::Verification::None,
+                }));
+            }
+            if let Ok(tc) = AttributedText::deserialize_as(text.clone().into_deserializer()) {
+                return Ok(MetadataPart::Text(tc));
+            }
+            if let Some(s) = find_text_string(text) {
+                return Ok(MetadataPart::Text(TextComponent::Text {
+                    text: s,
+                    style: Default::default(),
+                }));
+            }
+        }
+        if let Some(stack) = v.get("avatarStackViewModel") {
+            if let Ok(b) = serde_json::from_value::<TextComponentBox>(stack.clone()) {
+                return Ok(MetadataPart::AvatarStack {
+                    avatar_stack_view_model: b,
+                });
+            }
+        }
+        if let Some(s) = find_text_string(&v) {
+            return Ok(MetadataPart::Text(TextComponent::Text {
+                text: s,
+                style: Default::default(),
+            }));
+        }
+        Err(serde::de::Error::custom("unrecognized metadata part"))
+    }
+}
+
+fn find_string_key(v: &serde_json::Value, key: &str) -> Option<String> {
+    match v {
+        serde_json::Value::Object(map) => {
+            if let Some(s) = map.get(key).and_then(|c| c.as_str()) {
+                return Some(s.to_owned());
+            }
+            map.values().find_map(|value| find_string_key(value, key))
+        }
+        serde_json::Value::Array(items) => {
+            items.iter().find_map(|item| find_string_key(item, key))
+        }
+        _ => None,
+    }
+}
+
+fn find_text_string(v: &serde_json::Value) -> Option<String> {
+    match v {
+        serde_json::Value::String(s) => Some(s.clone()),
+        serde_json::Value::Object(map) => {
+            if let Some(s) = map.get("content").and_then(|c| c.as_str()) {
+                return Some(s.to_owned());
+            }
+            if let Some(s) = map.get("simpleText").and_then(|c| c.as_str()) {
+                return Some(s.to_owned());
+            }
+            map.values().find_map(find_text_string)
+        }
+        serde_json::Value::Array(items) => items.iter().find_map(find_text_string),
+        _ => None,
+    }
 }
 
 impl MetadataPart {
@@ -701,10 +786,45 @@ pub(crate) struct ImageViewOl {
     pub overlays: Vec<ImageViewOverlay>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 pub(crate) struct ImageViewOverlay {
-    pub thumbnail_overlay_badge_view_model: ThumbnailOverlayBadgeViewModel,
+    pub badge_texts: Vec<String>,
+}
+
+// TubeOra fix (G5, 2026-12-13): duration badges on channel lockups
+// arrive in overlay shapes the typed struct rejected (overlays
+// deserialized to an empty list). Collect every nested "text"
+// string instead; callers pick the one that parses as a duration
+// or a count.
+impl<'de> Deserialize<'de> for ImageViewOverlay {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let v = serde_json::Value::deserialize(deserializer)?;
+        let mut badge_texts = Vec::new();
+        collect_badge_texts(&v, &mut badge_texts);
+        Ok(ImageViewOverlay { badge_texts })
+    }
+}
+
+fn collect_badge_texts(v: &serde_json::Value, out: &mut Vec<String>) {
+    match v {
+        serde_json::Value::Object(map) => {
+            if let Some(s) = map.get("text").and_then(|t| t.as_str()) {
+                out.push(s.to_owned());
+            }
+            for value in map.values() {
+                collect_badge_texts(value, out);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                collect_badge_texts(item, out);
+            }
+        }
+        _ => {}
+    }
 }
 
 #[serde_as]
