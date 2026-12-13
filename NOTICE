@@ -1,0 +1,21 @@
+TubeORA
+=======
+
+TubeORA is a pure-Rust YouTube alternative app built in the design of
+Playora (https://github.com/AsifXdroid/Playora-App, by the same author).
+
+TubeORA's YouTube core is RustyPipe
+(https://codeberg.org/ThetaDev/rustypipe, mirrored at
+https://github.com/TeamPiped/rustypipe), a Rust client for YouTube's
+InnerTube API inspired by NewPipe. RustyPipe is licensed under the
+GNU General Public License v3.0.
+
+TubeORA also credits the NewPipe project
+(https://github.com/TeamNewPipe/NewPipe and
+https://github.com/TeamNewPipe/NewPipeExtractor, by NewPipe e.V.),
+whose extractor design RustyPipe follows. NewPipe is licensed under
+the GNU General Public License v3.0 or later.
+
+TubeORA itself is licensed under the GNU General Public License
+v3.0 or later. See LICENSE for the full text. Source code for
+TubeORA and its RustyPipe core is available under the same license.
