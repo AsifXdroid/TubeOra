@@ -455,7 +455,20 @@ fn map_channel(
             response::channel::Header::PageHeaderRenderer(header) => {
                 let hdata = header.content.page_header_view_model;
                 // channel handle - subscriber count - video count
+                // TubeOra fix (G3, 2026-12-13): pick the parts by
+                // content, not position — the current header layout
+                // puts the video-count part where the positional code
+                // expected subscribers, so channels showed their
+                // video count as subscribers (Linus Tech Tips: 8K).
                 let md_rows = hdata.metadata.content_metadata_view_model.metadata_rows;
+                let all_parts: Vec<&response::MetadataPart> =
+                    md_rows.iter().flat_map(|r| r.metadata_parts.iter()).collect();
+                let part_containing = |needle: &str| {
+                    all_parts
+                        .iter()
+                        .find(|p| p.as_str().to_lowercase().contains(needle))
+                        .copied()
+                };
                 let (sub_part, vc_part) = if md_rows.len() > 1 {
                     let mp = &md_rows[1].metadata_parts;
                     (mp.first(), mp.get(1))
@@ -465,6 +478,8 @@ fn map_channel(
                         None,
                     )
                 };
+                let sub_part = part_containing("subscriber").or(sub_part);
+                let vc_part = part_containing("video").or(vc_part);
                 let subscriber_count = sub_part.and_then(|t| {
                     util::parse_large_numstr_or_warn::<u64>(t.as_str(), ctx.lang, &mut warnings)
                 });
