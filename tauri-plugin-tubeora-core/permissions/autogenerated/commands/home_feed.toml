@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-home-feed"
+description = "Enables the home_feed command without any pre-configured scope."
+commands.allow = ["home_feed"]
+
+[[permission]]
+identifier = "deny-home-feed"
+description = "Denies the home_feed command without any pre-configured scope."
+commands.deny = ["home_feed"]
