@@ -1,0 +1,185 @@
+name: Build APK
+
+# TubeOra Android build (Asif, 2026-12-13): modern Android phones only,
+# Android 10+ (minSdk 29), single arm64 build. Publishes the APK as a
+# workflow artifact and, by default, as a GitHub Release asset so the
+# in-app update check (src/update.ts) can find it.
+#
+# Signing: builds use the committed CI debug keystore
+# (ci/debug.keystore.b64, standard debug credentials) so every build
+# shares one signature and installs over the previous version. This is
+# a debug key for sideload updates, NOT a production release key; a
+# real release key belongs in GitHub Secrets when TubeOra goes to a
+# store.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish/update the GitHub Release with the APK"
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "v*"
+    branches:
+      - main
+    paths:
+      - ".github/workflows/build-apk.yml"
+      - "src-tauri/tauri.conf.json"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: "27.2.12479018"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read app version
+        id: version
+        run: |
+          VERSION=$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "TubeOra version: $VERSION"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;${NDK_VERSION}"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Set up Rust (aarch64 Android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Generate app icons
+        run: npx tauri icon src-tauri/icons/icon.svg
+
+      - name: Initialize Android project (when missing)
+        run: |
+          if [ ! -d src-tauri/gen/android ]; then
+            npx tauri android init
+          else
+            echo "src-tauri/gen/android already present, skipping init"
+          fi
+
+      - name: Install fixed CI debug signing key
+        run: |
+          base64 -d ci/debug.keystore.b64 > src-tauri/gen/android/app/debug.keystore
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path("src-tauri/gen/android/app/build.gradle.kts")
+          s = p.read_text()
+          if "tubeora-ci-debug-signing" not in s:
+              signing = '''
+              // tubeora-ci-debug-signing: fixed debug key so CI builds
+              // install over each other (in-app updates keep working).
+              signingConfigs {
+                  getByName("debug") {
+                      storeFile = file("debug.keystore")
+                      storePassword = "android"
+                      keyAlias = "androiddebugkey"
+                      keyPassword = "android"
+                  }
+              }
+
+          '''
+              s = s.replace("    buildTypes {", signing + "    buildTypes {", 1)
+              # Target only the buildTypes debug block (it is the one
+              # carrying the usesCleartextTraffic placeholder), not the
+              # signingConfigs block inserted above.
+              s = s.replace(
+                  'getByName("debug") {\n            manifestPlaceholders',
+                  'getByName("debug") {\n            signingConfig = signingConfigs.getByName("debug")\n            manifestPlaceholders',
+                  1,
+              )
+              assert 'signingConfig = signingConfigs.getByName("debug")' in s, "signing patch failed to apply"
+              p.write_text(s)
+              print("debug signing patched")
+          else:
+              print("debug signing already patched")
+          PY
+
+      - name: Build debug APK (arm64)
+        run: npx tauri android build --debug --apk --target aarch64 --ci
+
+      - name: Stage APK
+        id: apk
+        run: |
+          SRC=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -path "*debug*" | head -1)
+          if [ -z "$SRC" ]; then echo "No debug APK found"; find src-tauri/gen/android/app/build/outputs -type f | head -20; exit 1; fi
+          OUT="TubeOra-v${{ steps.version.outputs.version }}-arm64.apk"
+          cp "$SRC" "$OUT"
+          ls -lh "$OUT"
+          echo "path=$OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TubeOra-v${{ steps.version.outputs.version }}-arm64
+          path: ${{ steps.apk.outputs.path }}
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: >-
+          (github.event_name == 'workflow_dispatch' && inputs.publish_release) ||
+          startsWith(github.ref, 'refs/tags/v') ||
+          github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ steps.version.outputs.version }}"
+          APK="${{ steps.apk.outputs.path }}"
+          NOTES=$(cat <<'EOF'
+          TubeOra for modern Android phones (Android 10+, arm64).
+
+          - Install the APK below; future versions install over this one (same signing key), and the app checks this page for updates.
+          - Debug-signed sideload build (not a Play Store release).
+          - Known limits: videos with split audio/video streams still need the planned native player merge, so some videos may not play yet; livestreams are weak for now. Browsing, search and progressive videos work.
+          - Open source, GPL-3.0. Built on RustyPipe (credit to the NewPipe project).
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" --title "TubeOra $TAG" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi
+          gh release view "$TAG" --json url,assets --jq '{url, assets: [.assets[] | {name, size, url}]}'
