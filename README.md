@@ -15,6 +15,22 @@ account, no ads, no tracking.
 - **License:** GPL-3.0-or-later. See [LICENSE](LICENSE) and [NOTICE](NOTICE)
   for credits (RustyPipe, NewPipe).
 
+## Download / Updates
+
+- **APK:** every build is published on
+  [GitHub Releases](https://github.com/AsifXdroid/TubeOra/releases)
+  (Android 10+, arm64). Download the `.apk`, allow installs from your
+  browser when Android asks, and install.
+- **Updates:** the app checks GitHub Releases for a newer version
+  (Library → App updates, plus a quiet check at most twice a day) and
+  opens the download for you. New builds install over the old one —
+  your library and settings stay.
+- **Builds:** GitHub Actions (`.github/workflows/build-apk.yml`) builds
+  the APK on demand, on version tags, and on version bumps. Builds are
+  debug-signed with the committed CI debug key (`ci/debug.keystore.b64`,
+  standard debug credentials) so signatures stay stable across builds;
+  a production release key via GitHub Secrets is the later store step.
+
 ## Develop
 
 ```bash

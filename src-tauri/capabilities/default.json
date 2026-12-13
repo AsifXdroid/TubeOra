@@ -1,1 +1,26 @@
-{"$schema": "https://schema.tauri.app/config/2", "description": "Default capabilities for TubeOra's main window.", "identifier": "default", "permissions": ["core:event:default", "haptics:allow-impact-feedback", "haptics:allow-selection-feedback", "haptics:allow-notification-feedback", "haptics:allow-vibrate"], "windows": ["main"]}
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "description": "Default capabilities for TubeOra's main window.",
+  "identifier": "default",
+  "permissions": [
+    "core:event:default",
+    "haptics:allow-impact-feedback",
+    "haptics:allow-selection-feedback",
+    "haptics:allow-notification-feedback",
+    "haptics:allow-vibrate",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://github.com/AsifXdroid/TubeOra/releases/download/**"
+        },
+        {
+          "url": "https://github.com/AsifXdroid/TubeOra/releases"
+        }
+      ]
+    }
+  ],
+  "windows": [
+    "main"
+  ]
+}

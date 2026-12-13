@@ -4,6 +4,7 @@ import {
   Bookmark,
   BookmarkCheck,
   ChevronDown,
+  Download,
   Flame,
   History,
   Home,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react'
 import { LiquidGlass } from './components/LiquidGlass'
 import { click, haptic, hapticsEnabled, setHapticsEnabled, success, thud, tick, warning } from './haptics'
+import { autoCheckDue, checkForUpdate, currentVersion, markChecked, openUpdate, type UpdateInfo } from './update'
 import {
   channelVideos,
   inTauri,
@@ -432,6 +434,40 @@ export default function App() {
     try { return localStorage.getItem('tubeora-search-side') === 'right' ? 'right' : SQUEEZE_SIDE } catch { return SQUEEZE_SIDE }
   })
   const sugTimer = useRef<number | undefined>(undefined)
+  // In-app updates (Asif, 2026-12-13): quiet auto-check against GitHub
+  // Releases at most once per 12h; failures stay silent (no banner).
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
+  const [updateState, setUpdateState] = useState<'idle' | 'checking' | 'latest' | 'error'>('idle')
+  const [appVersion, setAppVersion] = useState('')
+  useEffect(() => {
+    void currentVersion().then(setAppVersion)
+    if (!autoCheckDue()) return
+    void checkForUpdate()
+      .then((info) => { markChecked(); if (info) setUpdateInfo(info) })
+      .catch(() => { /* offline or GitHub unreachable — stay silent */ })
+  }, [])
+  const runUpdateCheck = useCallback(async () => {
+    setUpdateState('checking')
+    try {
+      const info = await checkForUpdate()
+      markChecked()
+      if (info) { setUpdateInfo(info); setUpdateState('idle'); success() }
+      else { setUpdateState('latest'); tick() }
+    } catch {
+      setUpdateState('error')
+      warning()
+    }
+  }, [])
+  const applyUpdate = useCallback(async () => {
+    if (!updateInfo) return
+    try {
+      await openUpdate(updateInfo.url)
+      success()
+    } catch {
+      setUpdateState('error')
+      warning()
+    }
+  }, [updateInfo])
 
   /*
    * Scroll-driven chrome (v3.3). Rules from MOTION_HAPTICS_LEARNING.md:
@@ -697,7 +733,7 @@ export default function App() {
               <Home className="h-[18px] w-[18px]" /> Home
             </button>
             <button onClick={() => { haptic('tick'); setScreen({ kind: 'home' }) }} className={navIcon(false)} aria-label="Discover"><Flame className="h-5 w-5" /></button>
-            <button onClick={() => { haptic('tick'); setScreen({ kind: 'library' }) }} className={navIcon(screen.kind === 'library')} aria-label="Library"><Library className="h-5 w-5" /></button>
+            <button onClick={() => { haptic('tick'); setScreen({ kind: 'library' }) }} className={`${navIcon(screen.kind === 'library')} relative`} aria-label={updateInfo ? 'Library, update available' : 'Library'}><Library className="h-5 w-5" />{updateInfo && <span className="absolute right-1 top-1 h-2 w-2 rounded-full" style={{ backgroundColor: RED }} />}</button>
             <button onClick={() => { haptic('tick'); setScreen({ kind: 'library' }) }} className={navIcon(false)} aria-label="Saved"><Bookmark className="h-5 w-5" /></button>
             <button className={navIcon(false)} aria-label="Profile"><User className="h-5 w-5" /></button>
           </nav>
@@ -1009,6 +1045,25 @@ export default function App() {
         {screen.kind === 'library' && (
           <section>
             <h1 className="text-[22px] font-bold tracking-tight text-neutral-50">Library</h1>
+            {/* Update banner: only when GitHub has a newer release.
+                Entrance uses the effects spring; reduced-motion users
+                get the instant state (CSS handles it). */}
+            {updateInfo && (
+              <div className="miniplayer-enter mt-6 rounded-[20px] p-4 ring-1 ring-white/[0.1]" style={{ backgroundColor: 'rgba(229,9,20,0.12)' }}>
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white" style={{ backgroundColor: RED }}>
+                    <Download className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14px] font-semibold text-neutral-50">TubeOra v{updateInfo.version} available</span>
+                    <span className="block text-[12px] text-neutral-400">You are on v{appVersion || '…'} — the download opens in your browser and installs over this app.</span>
+                  </span>
+                  <button onClick={() => void applyUpdate()} className="pressable shrink-0 rounded-full px-4 py-2 text-[13px] font-semibold text-white" style={{ backgroundColor: RED }}>
+                    Update
+                  </button>
+                </div>
+              </div>
+            )}
             {/* v3.3 settings: haptics toggle is separate from motion.
                 Turning ON confirms with a click on the thumb landing;
                 turning OFF is silent (feedback confirms, never decorates). */}
@@ -1054,6 +1109,26 @@ export default function App() {
                     </button>
                   ))}
                 </span>
+              </div>
+              {/* Updates row: manual check against GitHub Releases. */}
+              <div className="mt-4 flex items-center gap-3 border-t border-white/[0.06] pt-4">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14px] font-semibold text-neutral-100">App updates</span>
+                  <span className="block text-[12px] text-neutral-500">
+                    {updateState === 'checking' && 'Checking GitHub…'}
+                    {updateState === 'latest' && `You're on the latest version (v${appVersion}).`}
+                    {updateState === 'error' && 'Could not reach GitHub — check your connection and try again.'}
+                    {updateState === 'idle' && (updateInfo ? `v${updateInfo.version} is ready above.` : `TubeOra v${appVersion || '…'} · updates come from GitHub Releases.`)}
+                  </span>
+                </span>
+                <button
+                  onClick={() => void runUpdateCheck()}
+                  disabled={updateState === 'checking'}
+                  className="pressable surface-3 flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-[12px] font-semibold text-neutral-100 ring-1 ring-white/10 disabled:opacity-50"
+                >
+                  {updateState === 'checking' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                  Check
+                </button>
               </div>
             </div>
             <h2 className="mb-1 mt-8 flex items-center gap-2 text-[16px] font-bold text-neutral-100"><History className="h-[18px] w-[18px] text-neutral-400" /> Watch history</h2>
