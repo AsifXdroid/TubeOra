@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+      networkSecurityConfig: allows cleartext only to the local stream proxy
+      (127.0.0.1 / localhost) in release builds. The app manifest does not set
+      android:networkSecurityConfig today, so this library value merges in;
+      if the app ever sets its own, the app value wins and this file must be
+      merged into it instead.
+    -->
+    <application android:networkSecurityConfig="@xml/tubeora_network_security" />
+</manifest>
