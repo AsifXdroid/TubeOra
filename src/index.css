@@ -4,17 +4,37 @@
 
 /*
  * TubeOra design v3 — Asif's UX structure, DARK theme + restrained pure glass.
- * Structure from his reference image (top icon nav + active pill, hero first,
- * large cards + Subscribe pill, floating bottom search pill, compact search
- * rows, suggestions, mini-player). Theme: dark tiered charcoal, red single
- * accent (#e11d2e). Real frosted glass ONLY on floating chrome (top nav,
- * bottom search pill, mini-player, player controls) — never behind content
- * cards, never stacked. Mobile/Android only (desktop deferred 2026-12-13).
+ * Structure from his reference image (hero first, large cards + Subscribe
+ * pill, compact search rows, suggestions, mini-player). Chrome v2
+ * (2026-12-13 18:12 IST): navigation bar at the BOTTOM (squeezes to a Home
+ * circle on scroll), search as a compact circle top-right. Theme: dark
+ * tiered charcoal, red single accent (#e11d2e). Real frosted glass ONLY on
+ * floating chrome (bottom nav bar, top-right search circle, mini-player,
+ * player controls) — never behind content cards, never stacked.
+ * Mobile/Android only (desktop deferred 2026-12-13).
  */
 
 @layer base {
   * {
     border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  /*
+   * Fix G19 (scroll performance): off-screen feed cards/rows skip
+   * rendering work until they approach the viewport. Intrinsic
+   * sizes approximate the real heights (card: 16:9 thumb + title +
+   * channel row; row: 136px thumb row) so the scrollbar and the
+   * endless-scroll sentinel stay stable. `auto` in
+   * contain-intrinsic-size remembers the true size after first
+   * render.
+   */
+  .feed-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 340px;
+  }
+  .feed-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 96px;
   }
 
   html,
@@ -197,8 +217,8 @@
 }
 
 /*
- * .liquid-glass-pill: floating chrome over SCROLLING content (top nav,
- * bottom search pill, mini-player). Playora "Track 2" performance lesson:
+ * .liquid-glass-pill: floating chrome over SCROLLING content (bottom nav
+ * bar, top-right search circle, mini-player). Playora "Track 2" lesson:
  * NO live backdrop blur here — it would re-rasterise every scroll frame.
  * Semi-opaque solid base (rgba(18,19,22,0.88)) + directional specular
  * sheen instead; reads as glass, costs nothing per scroll frame.
@@ -290,6 +310,7 @@
 }
 .tint-balanced .liquid-glass-pill {
   background:
+    linear-gradient(to top, rgba(5, 5, 8, 0.38), transparent 58%),
     radial-gradient(circle at 20% 0%, rgba(255, 255, 255, 0.15), transparent 60%),
     linear-gradient(
       150deg,
@@ -297,11 +318,12 @@
       rgba(255, 255, 255, 0.035) 60%,
       rgba(255, 255, 255, 0.06) 100%
     );
-  background-color: rgba(24, 26, 32, 0.74);
+  background-color: rgba(22, 24, 30, 0.84);
   box-shadow:
     0 14px 36px -8px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.34),
-    inset 0 -1px 1px 0 rgba(0, 0, 0, 0.32);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -8px 14px -8px rgba(0, 0, 0, 0.38);
 }
 .tint-balanced .liquid-glass-pill::before {
   background: linear-gradient(
@@ -342,7 +364,13 @@
   );
 }
 .tint-clear .liquid-glass-pill {
+  /* Fix G17: legibility first, within the no-lag guardrail — the
+     pill stays specular-solid (no live backdrop blur over
+     scrolling content), but its base is more opaque, a bottom
+     vignette layer sits inside the material, and the rim gets a
+     dual highlight (bright top edge + soft bottom bounce). */
   background:
+    linear-gradient(to top, rgba(5, 5, 8, 0.42), transparent 58%),
     radial-gradient(circle at 20% 0%, rgba(255, 255, 255, 0.19), transparent 62%),
     linear-gradient(
       150deg,
@@ -350,11 +378,12 @@
       rgba(255, 255, 255, 0.04) 60%,
       rgba(255, 255, 255, 0.075) 100%
     );
-  background-color: rgba(28, 30, 36, 0.62);
+  background-color: rgba(24, 26, 32, 0.78);
   box-shadow:
-    0 14px 36px -8px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 1px 0 rgba(0, 0, 0, 0.3);
+    0 14px 36px -8px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.5),
+    inset 0 -1px 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -8px 14px -8px rgba(0, 0, 0, 0.4);
 }
 .tint-clear .liquid-glass-pill::before {
   background: linear-gradient(
@@ -368,8 +397,8 @@
 /* CLEAR legibility aid (lightest possible): soft text shadow + brighter
  * label tones inside the clear pill, so white text survives the brightest
  * thumbnails without darkening the whole glass. The same aid covers the
- * refracting glass (Watch controls over the bright poster, top nav over
- * bright thumbnails) — minimum local fix, glass stays light. */
+ * refracting glass (Watch controls over the bright poster, bottom nav
+ * over bright thumbnails) — minimum local fix, glass stays light. */
 .tint-clear .liquid-glass-pill,
 .tint-clear .liquid-glass {
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
@@ -513,8 +542,16 @@
 
 /* Nav tab: active-pill tint is an effects change (200ms); the press
  * itself is spatial-fast. Haptic TICK fires on the same frame as the
- * visual change (WWDC19 harmony). */
+ * visual change (WWDC19 harmony).
+ * Fix #1 (2026-12-13, Asif on Firefox Android: nav taps "not
+ * responding"): touch-action manipulation kills the double-tap-zoom
+ * tap delay; user-select/touch-callout off stops long-press text
+ * selection on the Home label from eating the tap. */
 .nav-tab {
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
   transition:
     color 200ms var(--motion-effects-default),
     background-color 200ms var(--motion-effects-default),
@@ -555,18 +592,14 @@
 
 /*
  * Smoothness (Asif, 2026-12-13 16:07 IST: "Make sure to keep it
- * smooth"): while the feed scrolls, the top bar's Liquid Glass
- * drops its backdrop refraction (which would repaint every scroll
- * frame over the moving backdrop) for the Clear specular-solid
- * material — same rim/sheen language, zero per-frame filter cost.
- * Refraction returns 150ms after scroll rest. The squeezed search
- * circle and mini-player are always specular-solid.
+ * smooth"): chrome v2's floating surfaces (bottom nav bar, top-right
+ * search circle, mini-player) are ALL specular-solid
+ * (.liquid-glass-pill) — no live backdrop blur over scrolling
+ * content, so scrolling never repaints a filter. Refracting
+ * .liquid-glass is reserved for static surfaces (Watch player
+ * controls, suggestions search bar): <=1 backdrop-filter surface
+ * per screen in chrome v2.
  */
-.chrome-scrolling .liquid-glass {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  background-color: rgba(28, 30, 36, 0.62);
-}
 
 /* Reduced motion: kill scale/parallax/overshoot, keep opacity.
  * Overrides the global duration collapse for .motion-fade only. */
@@ -600,7 +633,10 @@
 
 /* Mini-player entrance: slide-up spatial-expressive (the one overshoot
  * beat, shared with Play press) + soft thud on land (fired from JS on
- * mount, timed to the settle). Collision feel per Google Sound & Touch. */
+ * mount, timed to the settle). Collision feel per Google Sound & Touch.
+ * Fill is BACKWARDS (not both) so that after the entrance, chrome v2's
+ * JS-driven transform (settle above the squeezed nav row) applies —
+ * a forwards fill would override the inline transform forever. */
 @keyframes miniplayer-enter {
   from {
     opacity: 0;
@@ -612,12 +648,12 @@
   }
 }
 .miniplayer-enter {
-  animation: miniplayer-enter 380ms var(--motion-spatial-expressive) both;
+  animation: miniplayer-enter 380ms var(--motion-spatial-expressive) backwards;
   will-change: transform, opacity;
 }
 
-/* Search bar entrance when the bottom pill expands into search:
- * spatial-default scale/fade morph from the pill's resting geometry. */
+/* Search bar entrance when the top-right search circle opens search:
+ * spatial-default scale/fade morph. */
 @keyframes searchbar-enter {
   from {
     opacity: 0;
@@ -696,5 +732,132 @@
   }
   html .pill-fill:active {
     transform: none;
+  }
+}
+
+/*
+ * Fix #3 (2026-12-13, Asif's comment queue): YouTube-style loading
+ * skeletons — fake shadow cards in the real layout geometry, no text
+ * message. Solid tiered-charcoal tones (surface-3 for text/avatar
+ * blocks, surface-2 for thumbnail areas) with a transform-only
+ * gradient shimmer sweep; no backdrop-filter, so scrolling a
+ * skeleton screen costs nothing extra. Reduced motion: static
+ * blocks, shimmer fully off.
+ */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: #1e1e23;
+}
+.skeleton-soft {
+  position: relative;
+  overflow: hidden;
+  background-color: #17171b;
+}
+.skeleton::after,
+.skeleton-soft::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.07) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+}
+@keyframes skeleton-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html .skeleton::after,
+  html .skeleton-soft::after {
+    animation: none;
+    display: none;
+  }
+}
+
+/*
+ * Fix #5 (2026-12-13): player settings sheet — quality/speed/loop
+ * behind the gear. Entrance is a spatial-default slide-up with an
+ * effects fade (transform/opacity only); under reduced motion the
+ * sheet appears instantly with no slide.
+ */
+@keyframes settings-sheet-enter {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.settings-sheet {
+  animation: settings-sheet-enter 260ms var(--motion-spatial-default) both;
+  will-change: transform, opacity;
+}
+@media (prefers-reduced-motion: reduce) {
+  html .settings-sheet {
+    animation: none;
+  }
+}
+
+/*
+ * Fix #8 (2026-12-13): the player holds the video thumbnail until the
+ * first frame is presented, then crossfades it out (opacity only,
+ * ~200ms). The loading indicator is a transform-only ring spinner
+ * centred over the poster / held frame. Reduced motion: the poster
+ * swap is instant and the spinner becomes three static dots (the
+ * role="status" wrapper still announces the loading state).
+ */
+/* Fix #9: scroll-docked miniplayer — the same frame shrinks to
+   the top-left corner; width/top/left animate on an M3-ish spring
+   curve. Solid shadow only (no backdrop blur over scrolling
+   content, per the no-lag guardrail). */
+.player-dock {
+  transition:
+    width 320ms cubic-bezier(0.2, 0.9, 0.25, 1.15),
+    top 320ms cubic-bezier(0.2, 0.9, 0.25, 1.15),
+    left 320ms cubic-bezier(0.2, 0.9, 0.25, 1.15),
+    border-radius 320ms ease;
+  box-shadow: 0 18px 44px -12px rgba(0, 0, 0, 0.75);
+}
+.player-poster {
+  transition: opacity 200ms ease;
+}
+.player-hold-frame {
+  transition: opacity 200ms ease;
+}
+.player-spinner {
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-top-color: rgba(255, 255, 255, 0.92);
+  animation: player-spin 0.8s linear infinite;
+  will-change: transform;
+}
+@keyframes player-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html .player-poster,
+  html .player-hold-frame,
+  html .player-dock {
+    transition: none;
+  }
+  html .player-spinner {
+    animation: none;
+    width: 44px;
+    height: 12px;
+    border: none;
+    border-radius: 0;
+    background-image:
+      radial-gradient(circle 4px at 6px 50%, rgba(255, 255, 255, 0.92) 98%, transparent),
+      radial-gradient(circle 4px at 22px 50%, rgba(255, 255, 255, 0.92) 98%, transparent),
+      radial-gradient(circle 4px at 38px 50%, rgba(255, 255, 255, 0.92) 98%, transparent);
   }
 }
