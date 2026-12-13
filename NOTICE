@@ -1,21 +1,24 @@
-TubeORA
+TubeOra
 =======
 
-TubeORA is a pure-Rust YouTube alternative app built in the design of
-Playora (https://github.com/AsifXdroid/Playora-App, by the same author).
+TubeOra is an open-source YouTube alternative app built in the design
+of Playora (https://github.com/AsifXdroid/Playora-App, by the same
+author). It is built with Tauri 2, React and Rust for Android.
 
-TubeORA's YouTube core is RustyPipe
+TubeOra's default YouTube extraction core is NewPipeExtractor
+(https://github.com/TeamNewPipe/NewPipeExtractor, by NewPipe e.V.),
+used via its published v0.27.1 release. NewPipeExtractor is licensed
+under the GNU General Public License v3.0 or later. TubeOra uses
+NewPipeExtractor's extraction core only; its user interface is
+original to TubeOra.
+
+TubeOra also includes RustyPipe
 (https://codeberg.org/ThetaDev/rustypipe, mirrored at
-https://github.com/TeamPiped/rustypipe), a Rust client for YouTube's
-InnerTube API inspired by NewPipe. RustyPipe is licensed under the
-GNU General Public License v3.0.
+https://github.com/TeamPiped/rustypipe) as an alternate extraction
+backend, selectable in the app's settings. RustyPipe is licensed
+under the GNU General Public License v3.0.
 
-TubeORA also credits the NewPipe project
-(https://github.com/TeamNewPipe/NewPipe and
-https://github.com/TeamNewPipe/NewPipeExtractor, by NewPipe e.V.),
-whose extractor design RustyPipe follows. NewPipe is licensed under
-the GNU General Public License v3.0 or later.
-
-TubeORA itself is licensed under the GNU General Public License
+TubeOra itself is licensed under the GNU General Public License
 v3.0 or later. See LICENSE for the full text. Source code for
-TubeORA and its RustyPipe core is available under the same license.
+TubeOra and its extraction cores is available under the same
+license.
