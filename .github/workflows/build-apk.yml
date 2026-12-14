@@ -152,17 +152,34 @@ jobs:
       - name: Set bindgen sysroot for Android
         run: echo "BINDGEN_EXTRA_CLANG_ARGS=--sysroot=$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot --target=aarch64-linux-android29" >> $GITHUB_ENV
 
-      - name: Build debug APK (arm64)
-        run: npx tauri android build --debug --apk --target aarch64 --ci
+      - name: Build release APK (arm64)
+        run: npx tauri android build --apk --target aarch64 --ci
+
+      - name: Sign release APK (zipalign + apksigner)
+        run: |
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          UNSIGNED=$(find src-tauri/gen/android/app/build/outputs/apk -name "*release-unsigned*.apk" | head -1)
+          if [ -z "$UNSIGNED" ]; then echo "No unsigned release APK found"; find src-tauri/gen/android/app/build/outputs -type f | head -20; exit 1; fi
+          echo "Unsigned release APK: $UNSIGNED"
+          "$BT/zipalign" -f 4 "$UNSIGNED" TubeOra-aligned.apk
+          "$BT/apksigner" sign \
+            --ks src-tauri/gen/android/app/debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --out TubeOra-signed.apk \
+            TubeOra-aligned.apk
+          "$BT/apksigner" verify --print-certs TubeOra-signed.apk
 
       - name: Stage APK
         id: apk
         run: |
-          SRC=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" -path "*debug*" | head -1)
-          if [ -z "$SRC" ]; then echo "No debug APK found"; find src-tauri/gen/android/app/build/outputs -type f | head -20; exit 1; fi
           OUT="TubeOra-v${{ steps.version.outputs.version }}-arm64.apk"
-          cp "$SRC" "$OUT"
+          cp TubeOra-signed.apk "$OUT"
+          SIZE=$(stat -c%s "$OUT")
           ls -lh "$OUT"
+          echo "APK size: $SIZE bytes"
+          if [ "$SIZE" -ge 52428800 ]; then echo "APK exceeds 50 MB release budget"; exit 1; fi
           echo "path=$OUT" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK artifact
