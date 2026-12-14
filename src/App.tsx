@@ -28,6 +28,8 @@ import {
   X,
 } from 'lucide-react'
 import { LiquidGlass } from './components/LiquidGlass'
+import { useGlassPress } from './utils/glassPress'
+import { HOVER_X, HOVER_Y, stepSpring } from './utils/glassPhysics'
 import { click, haptic, hapticsEnabled, setHapticsEnabled, success, thud, tick, warning } from './haptics'
 import { autoCheckDue, checkForUpdate, currentVersion, markChecked, openUpdate, type UpdateInfo } from './update'
 import {
@@ -503,6 +505,14 @@ let sessionLoop = loadSessionLoop()
 let settingsPopSuppressUntil = 0
 
 function Player({ id, dtoDuration, dtoThumbnail }: { id: string; dtoDuration: number | null; dtoThumbnail?: string | null }) {
+  // Liquid Glass press morph on the Watch control buttons.
+  const watchPlayPressRef = useGlassPress<HTMLButtonElement>()
+  const watchMutePressRef = useGlassPress<HTMLButtonElement>()
+  const watchBack10PressRef = useGlassPress<HTMLButtonElement>()
+  const watchFwd10PressRef = useGlassPress<HTMLButtonElement>()
+  const watchGearPressRef = useGlassPress<HTMLButtonElement>()
+  const watchFullPressRef = useGlassPress<HTMLButtonElement>()
+  const dockTogglePressRef = useGlassPress<HTMLButtonElement>()
   const [streams, setStreams] = useState<PlayerStreamsDto | null>(null)
   const [src, setSrc] = useState<string | null>(null)
   const [srcNonce, setSrcNonce] = useState(0)
@@ -1243,8 +1253,10 @@ function Player({ id, dtoDuration, dtoThumbnail }: { id: string; dtoDuration: nu
                   <button
                     onClick={(e) => { e.stopPropagation(); togglePlay() }}
                     aria-label={playing ? 'Pause' : 'Play'}
+                    ref={dockTogglePressRef}
+                    data-glass-press="watch"
                     data-testid="dock-toggle"
-                    className="absolute bottom-1.5 right-1.5 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/20"
+                    className="glass-press absolute bottom-1.5 right-1.5 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/20"
                   >
                     {playing ? <Pause className="h-4 w-4 fill-white" /> : <Play className="ml-0.5 h-4 w-4 fill-white" />}
                   </button>
@@ -1270,7 +1282,7 @@ function Player({ id, dtoDuration, dtoThumbnail }: { id: string; dtoDuration: nu
                   <span className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow" style={{ left: `${progressFrac * 100}%` }} />
                 </div>
                 <div className="mt-1 flex items-center gap-3">
-                  <button onClick={togglePlay} aria-label={playing ? 'Pause' : 'Play'} className="flex h-9 w-9 items-center justify-center rounded-full text-white">
+                  <button ref={watchPlayPressRef} data-glass-press="watch" onClick={togglePlay} aria-label={playing ? 'Pause' : 'Play'} className="glass-press flex h-9 w-9 items-center justify-center rounded-full text-white">
                     {playing ? <Pause className="h-5 w-5 fill-white" /> : <Play className="ml-0.5 h-5 w-5 fill-white" />}
                   </button>
                   <span data-testid="player-time" className="text-xs tabular-nums text-neutral-200">
@@ -1281,32 +1293,37 @@ function Player({ id, dtoDuration, dtoThumbnail }: { id: string; dtoDuration: nu
                       onClick={() => { haptic('click'); const next = !muted; setMuted(next); if (videoRef.current) videoRef.current.muted = next }}
                       aria-label={muted ? 'Unmute' : 'Mute'}
                       aria-pressed={muted}
+                      ref={watchMutePressRef}
+                      data-glass-press="watch"
                       data-testid="player-mute"
-                      className="flex h-9 w-9 items-center justify-center rounded-full text-neutral-200"
+                      className="glass-press flex h-9 w-9 items-center justify-center rounded-full text-neutral-200"
                     >
                       {muted ? <VolumeX className="h-[18px] w-[18px]" /> : <Volume2 className="h-[18px] w-[18px]" />}
                     </button>
-                    <button onClick={() => seekTo(position - 10)} aria-label="Back 10 seconds" className="flex h-9 w-9 items-center justify-center rounded-full text-neutral-200">
+                    <button ref={watchBack10PressRef} data-glass-press="watch" onClick={() => seekTo(position - 10)} aria-label="Back 10 seconds" className="glass-press flex h-9 w-9 items-center justify-center rounded-full text-neutral-200">
                       <SkipBack className="h-[18px] w-[18px]" />
                     </button>
-                    <button onClick={() => seekTo(position + 10)} aria-label="Forward 10 seconds" className="flex h-9 w-9 items-center justify-center rounded-full text-neutral-200">
+                    <button ref={watchFwd10PressRef} data-glass-press="watch" onClick={() => seekTo(position + 10)} aria-label="Forward 10 seconds" className="glass-press flex h-9 w-9 items-center justify-center rounded-full text-neutral-200">
                       <SkipForward className="h-[18px] w-[18px]" />
                     </button>
                     <button
-                      ref={gearRef}
+                      ref={(el) => { gearRef.current = el; watchGearPressRef(el) }}
+                      data-glass-press="watch"
                       onClick={() => toggleSettings('gear')}
                       aria-label="Settings"
                       aria-haspopup="dialog"
                       aria-expanded={settingsOpen}
                       data-testid="player-settings-gear"
-                      className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-neutral-100 ring-1 ring-white/15"
+                      className="glass-press flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-neutral-100 ring-1 ring-white/15"
                     >
                       <Settings className="h-5 w-5" />
                     </button>
                     <button
+                      ref={watchFullPressRef}
+                      data-glass-press="watch"
                       onClick={() => { haptic('click'); void frameRef.current?.requestFullscreen?.().catch(() => { /* unsupported */ }) }}
                       aria-label="Fullscreen"
-                      className="flex h-9 w-9 items-center justify-center rounded-full text-neutral-200"
+                      className="glass-press flex h-9 w-9 items-center justify-center rounded-full text-neutral-200"
                     >
                       <Maximize2 className="h-[18px] w-[18px]" />
                     </button>
@@ -2608,8 +2625,66 @@ export default function App() {
   }, [screen.kind, activeTab])
   const navIcon = (active: boolean) =>
     `nav-tab relative flex h-12 w-12 items-center justify-center rounded-full ${active ? '' : 'text-neutral-400 hover:text-neutral-100'}`
+  // Active highlight is the travelling lens capsule (.nav-lens);
+  // the button itself only carries the white active label (G17).
   const navIconStyle = (active: boolean): React.CSSProperties | undefined =>
-    active ? { backgroundImage: 'linear-gradient(160deg, rgba(255,255,255,0.20), rgba(225,29,46,0.34) 55%, rgba(225,29,46,0.26))', boxShadow: 'inset 0 1px 0 0 rgba(255,255,255,0.35), inset 0 0 0 1px rgba(255,120,130,0.45), 0 4px 14px -4px rgba(225,29,46,0.45)', color: '#ffffff' } : undefined
+    active ? { color: '#ffffff' } : undefined
+
+  // Liquid Glass press morph (bilalgursen/liquid-glass): spring swell +
+  // optics vars on every pressable glass chrome surface.
+  const searchCirclePressRef = useGlassPress<HTMLButtonElement>()
+  const backBtnPressRef = useGlassPress<HTMLButtonElement>()
+  const miniPlayPressRef = useGlassPress<HTMLButtonElement>()
+  const navHomePressRef = useGlassPress<HTMLButtonElement>()
+  const navDiscoverPressRef = useGlassPress<HTMLButtonElement>()
+  const navLibraryPressRef = useGlassPress<HTMLButtonElement>()
+  const navSavedPressRef = useGlassPress<HTMLButtonElement>()
+  const navProfilePressRef = useGlassPress<HTMLButtonElement>()
+  const navCirclePressRef = useGlassPress<HTMLButtonElement>({ scale: false })
+
+  // Lens travel: the active capsule springs between tabs (their
+  // GlassTabs lens), X/Y springs out of phase so it stretches like
+  // liquid in flight. Targets are measured layout offsets (transform
+  // -proof), so the squeeze morph keeps working untouched.
+  const navTabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const lensStateRef = useRef({ x: { x: 0, v: 0 }, w: { x: 48, v: 0 }, tx: 0, tw: 48, raf: 0, init: false })
+  useEffect(() => {
+    const bar = navBarRef.current
+    const lens = navHomePillRef.current
+    const btn = navTabRefs.current[activeTab]
+    if (!bar || !lens || !btn) return
+    let left = 0
+    let node: HTMLElement | null = btn
+    while (node && node !== bar) { left += node.offsetLeft; node = node.offsetParent as HTMLElement | null }
+    const st = lensStateRef.current
+    st.tx = left + 4
+    st.tw = Math.max(btn.offsetWidth - 8, 24)
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const write = () => {
+      const stretchX = 1 + Math.min(Math.abs(st.x.v) * 0.0016, 0.22)
+      const stretchY = 1 - Math.min(Math.abs(st.x.v) * 0.0007, 0.08)
+      lens.style.transform = `translateX(${st.x.x.toFixed(2)}px) scale(${(st.w.x / 48 * stretchX).toFixed(4)}, ${stretchY.toFixed(4)})`
+    }
+    if (!st.init || reduced) {
+      st.x.x = st.tx; st.x.v = 0; st.w.x = st.tw; st.w.v = 0; st.init = true
+      write()
+      return
+    }
+    if (st.raf) cancelAnimationFrame(st.raf)
+    let last = performance.now()
+    lens.style.willChange = 'transform'
+    const tickLens = (t: number) => {
+      const dt = Math.min((t - last) / 1000 || 0.016, 0.05)
+      last = t
+      const a = stepSpring(st.x, st.tx, HOVER_X.omega, HOVER_X.zeta, dt)
+      const b = stepSpring(st.w, st.tw, HOVER_Y.omega, HOVER_Y.zeta, dt)
+      write()
+      if (a || b) st.raf = requestAnimationFrame(tickLens)
+      else { st.raf = 0; lens.style.willChange = '' }
+    }
+    st.raf = requestAnimationFrame(tickLens)
+    return () => { if (st.raf) cancelAnimationFrame(st.raf); st.raf = 0 }
+  }, [activeTab])
 
   // Fix #2 (Asif's queue): tapping the squeezed Home circle expands
   // the bar AND scrolls back to the top (smooth, instant under
@@ -2642,9 +2717,11 @@ export default function App() {
           {/* Fix #6: visible back button on pushed screens. */}
           {(screen.kind === 'watch' || screen.kind === 'channel' || screen.kind === 'search') ? (
             <button
+              ref={backBtnPressRef}
+              data-glass-press="back"
               onClick={goBackUI}
               data-testid="back-btn"
-              className="pressable liquid-glass-pill pointer-events-auto flex h-[52px] w-[52px] items-center justify-center rounded-full text-neutral-100"
+              className="pressable liquid-glass-pill glass-press pointer-events-auto flex h-[52px] w-[52px] items-center justify-center rounded-full text-neutral-100"
               aria-label="Back"
             >
               <ArrowLeft className="h-5 w-5" />
@@ -2661,8 +2738,10 @@ export default function App() {
             </span>
           )}
           <button
+            ref={searchCirclePressRef}
+            data-glass-press="search"
             onClick={() => { haptic('tick'); navigate({ kind: 'suggest', query: '' }) }}
-            className="pressable liquid-glass-pill pointer-events-auto flex h-[52px] w-[52px] items-center justify-center rounded-full text-neutral-100"
+            className="pressable liquid-glass-pill glass-press pointer-events-auto flex h-[52px] w-[52px] items-center justify-center rounded-full text-neutral-100"
             aria-label="Search"
           >
             <Search className="h-5 w-5" />
@@ -3270,7 +3349,7 @@ export default function App() {
                 </button>
                 <span className="flex shrink-0 items-center gap-1 text-neutral-100">
                   <button className="flex h-9 w-9 items-center justify-center rounded-full" aria-label="Previous"><SkipBack className="h-5 w-5 fill-current" /></button>
-                  <button onClick={() => { haptic('click'); setMiniPlaying(!miniPlaying) }} className="pressable flex h-10 w-10 items-center justify-center rounded-full" aria-label={miniPlaying ? 'Pause' : 'Play'}>
+                  <button ref={miniPlayPressRef} data-glass-press="mini" onClick={() => { haptic('click'); setMiniPlaying(!miniPlaying) }} className="pressable glass-press flex h-10 w-10 items-center justify-center rounded-full" aria-label={miniPlaying ? 'Pause' : 'Play'}>
                     <span key={String(miniPlaying)} className="icon-morph flex">{miniPlaying ? <Pause className="h-6 w-6 fill-current" /> : <Play className="h-6 w-6 fill-current" />}</span>
                   </button>
                   <button className="flex h-9 w-9 items-center justify-center rounded-full" aria-label="Next"><SkipForward className="h-5 w-5 fill-current" /></button>
@@ -3299,26 +3378,20 @@ export default function App() {
               style={{ position: 'absolute', height: 64 }}
               aria-label="Primary"
             >
+              {/* Travelling lens capsule: springs between tabs with
+                  liquid stretch; squeeze fade reuses navHomePillRef. */}
+              <span ref={navHomePillRef} aria-hidden="true" data-testid="nav-home-pill" className="nav-lens" />
               <button
-                ref={navHomeRef}
+                ref={(el) => { navHomeRef.current = el; navTabRefs.current.home = el; navHomePressRef(el) }}
                 onClick={() => {
                   if (chromeOffsetRef.current > 55) { expandAndScrollTop(); return }
                   goTab('home')
                 }}
-                className={`nav-tab relative flex h-full flex-1 items-center justify-center rounded-full text-[14px] font-semibold ${activeTab === 'home' ? 'text-white' : 'text-neutral-400'}`}
+                className={`nav-tab glass-press relative flex h-full flex-1 items-center justify-center rounded-full text-[14px] font-semibold ${activeTab === 'home' ? 'text-white' : 'text-neutral-400'}`} data-glass-press="nav"
                 style={activeTab === 'home' ? { color: '#ffffff' } : undefined}
                 aria-label="Home"
                 aria-current={activeTab === 'home' ? 'page' : undefined}
               >
-                {/* Fix G12: active pill inset by 4px so it never
-                    touches or overflows the bar's edge. */}
-                <span
-                  ref={navHomePillRef}
-                  aria-hidden="true"
-                  data-testid="nav-home-pill"
-                  className="absolute inset-1 rounded-full"
-                  style={activeTab === 'home' ? { backgroundImage: 'linear-gradient(160deg, rgba(255,255,255,0.20), rgba(225,29,46,0.34) 55%, rgba(225,29,46,0.26))', boxShadow: 'inset 0 1px 0 0 rgba(255,255,255,0.35), inset 0 0 0 1px rgba(255,120,130,0.45), 0 4px 14px -4px rgba(225,29,46,0.45)' } : undefined}
-                />
                 <span ref={navHomeInnerRef} className="relative flex items-center gap-2" style={{ transformOrigin: '10px 50%' }}>
                   <Home className="h-5 w-5 shrink-0" />
                   <span ref={navHomeLabelRef} className="overflow-hidden whitespace-nowrap">Home</span>
@@ -3328,10 +3401,10 @@ export default function App() {
                   width evenly (justify-around) instead of cramming
                   into an absolute right-2 group. */}
               <span ref={navOthersRef} className="relative flex h-full flex-[4] items-center justify-around">
-                <button onClick={() => goTab('discover')} className={navIcon(activeTab === 'discover')} style={navIconStyle(activeTab === 'discover')} aria-label="Discover" aria-current={activeTab === 'discover' ? 'page' : undefined}><Flame className="h-5 w-5" /></button>
-                <button onClick={() => goTab('library')} className={navIcon(activeTab === 'library')} style={navIconStyle(activeTab === 'library')} aria-label={updateInfo ? 'Library, update available' : 'Library'} aria-current={activeTab === 'library' ? 'page' : undefined}><Library className="h-5 w-5" />{updateInfo && <span className="absolute right-1 top-1 h-2 w-2 rounded-full" style={{ backgroundColor: RED }} />}</button>
-                <button onClick={() => goTab('saved')} className={navIcon(activeTab === 'saved')} style={navIconStyle(activeTab === 'saved')} aria-label="Saved" aria-current={activeTab === 'saved' ? 'page' : undefined}><Bookmark className="h-5 w-5" /></button>
-                <button onClick={() => goTab('profile')} className={navIcon(activeTab === 'profile')} style={navIconStyle(activeTab === 'profile')} aria-label="Profile" aria-current={activeTab === 'profile' ? 'page' : undefined}><User className="h-5 w-5" /></button>
+                <button ref={(el) => { navTabRefs.current.discover = el; navDiscoverPressRef(el) }} data-glass-press="nav" onClick={() => goTab('discover')} className={`${navIcon(activeTab === 'discover')} glass-press`} style={navIconStyle(activeTab === 'discover')} aria-label="Discover" aria-current={activeTab === 'discover' ? 'page' : undefined}><Flame className="h-5 w-5" /></button>
+                <button ref={(el) => { navTabRefs.current.library = el; navLibraryPressRef(el) }} data-glass-press="nav" onClick={() => goTab('library')} className={`${navIcon(activeTab === 'library')} glass-press`} style={navIconStyle(activeTab === 'library')} aria-label={updateInfo ? 'Library, update available' : 'Library'} aria-current={activeTab === 'library' ? 'page' : undefined}><Library className="h-5 w-5" />{updateInfo && <span className="absolute right-1 top-1 h-2 w-2 rounded-full" style={{ backgroundColor: RED }} />}</button>
+                <button ref={(el) => { navTabRefs.current.saved = el; navSavedPressRef(el) }} data-glass-press="nav" onClick={() => goTab('saved')} className={`${navIcon(activeTab === 'saved')} glass-press`} style={navIconStyle(activeTab === 'saved')} aria-label="Saved" aria-current={activeTab === 'saved' ? 'page' : undefined}><Bookmark className="h-5 w-5" /></button>
+                <button ref={(el) => { navTabRefs.current.profile = el; navProfilePressRef(el) }} data-glass-press="nav" onClick={() => goTab('profile')} className={`${navIcon(activeTab === 'profile')} glass-press`} style={navIconStyle(activeTab === 'profile')} aria-label="Profile" aria-current={activeTab === 'profile' ? 'page' : undefined}><User className="h-5 w-5" /></button>
               </span>
             </nav>
             {/* Fix #2 squeezed-state Home circle: a true 56x56 layer
@@ -3342,10 +3415,11 @@ export default function App() {
                 Takes taps only past the p=0.5 handoff; tapping it
                 expands the bar and scrolls to the top. */}
             <button
-              ref={navCircleRef}
+              ref={(el) => { navCircleRef.current = el; navCirclePressRef(el) }}
+              data-glass-press="circle"
               data-nav-circle="true"
               onClick={expandAndScrollTop}
-              className={`nav-tab liquid-glass-pill group absolute bottom-0 flex h-14 w-14 items-center justify-center rounded-full ${SQUEEZED_NAV_SIDE === 'left' ? 'left-0' : 'right-0'} ${screen.kind === 'home' ? 'text-white' : 'text-neutral-300'}`}
+              className={`nav-tab liquid-glass-pill glass-press group absolute bottom-0 flex h-14 w-14 items-center justify-center rounded-full ${SQUEEZED_NAV_SIDE === 'left' ? 'left-0' : 'right-0'} ${screen.kind === 'home' ? 'text-white' : 'text-neutral-300'}`}
               // position inline for the same cascade reason as the bar.
               style={{ position: 'absolute', opacity: 0, visibility: 'hidden', pointerEvents: 'none', ...(screen.kind === 'home' ? { color: '#ffffff' } : {}) }}
               aria-label="Home"

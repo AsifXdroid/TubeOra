@@ -52,7 +52,7 @@ export async function currentVersion(): Promise<string> {
     const { getVersion } = await import('@tauri-apps/api/app')
     return await getVersion()
   } catch {
-    return '0.4.0'
+    return '0.4.1'
   }
 }
 

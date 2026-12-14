@@ -155,11 +155,55 @@
   --lg-frost: 0.03;
   --lg-scrim: 0;
   --lg-text-shadow: none;
+  /* bilalgursen/liquid-glass press optics (2026-12-14): rest values of
+     pressedLens(0) with frostAtRest 0.12; glassPress.ts writes exact
+     per-element values every frame while pressed/settling. */
+  --lg-rim-o: 0.885;
+  --lg-caustic-a: 0.113;
+  --lg-toprefl-a: 0.132;
+  --lg-inner-a: 0.194;
+  --lg-frost-a: 0.06;
+  --lg-sh-a: 0.093;
+  --lg-sh-blur: 10px;
+  --lg-sh-y: 5px;
+  --lg-sx: 1;
+  --lg-sy: 1;
+}
+
+/* Press spring swell (their HOVER_X/HOVER_Y out-of-phase springs):
+   replaces the .pressable 0.98 shrink on glass chrome — their morph
+   swells into a lens instead of shrinking. */
+.glass-press {
+  transform: scale(var(--lg-sx, 1), var(--lg-sy, 1));
+}
+.glass-press.pressable {
+  transition: none;
+}
+.glass-press.pressable:active {
+  transform: scale(var(--lg-sx, 1), var(--lg-sy, 1));
+}
+
+/* Nav lens capsule (their GlassTabs lens travel): one capsule springs
+   between tabs with velocity stretch; transform-only, measured targets. */
+.nav-lens {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 48px;
+  border-radius: 999px;
+  transform-origin: left center;
+  pointer-events: none;
+  background-image: linear-gradient(160deg, rgba(255,255,255,0.20), rgba(225,29,46,0.34) 55%, rgba(225,29,46,0.26));
+  box-shadow: inset 0 1px 0 0 rgba(255,255,255,0.35), inset 0 0 0 1px rgba(255,120,130,0.45), 0 4px 14px -4px rgba(225,29,46,0.45);
 }
 
 .liquid-glass {
   position: relative;
   background:
+    linear-gradient(to bottom, rgb(255 255 255 / var(--lg-toprefl-a)), transparent 40%),
+    radial-gradient(ellipse 75% 50% at 50% 110%, rgb(255 255 255 / var(--lg-caustic-a)), transparent 70%),
+    linear-gradient(rgb(42 44 49 / var(--lg-frost-a)), rgb(42 44 49 / var(--lg-frost-a))),
     linear-gradient(to top, rgb(5 5 8 / var(--lg-scrim)), transparent 55%),
     radial-gradient(circle at 12% 0%, rgb(255 255 255 / var(--lg-sheen-radial)), transparent 55%),
     linear-gradient(
@@ -176,7 +220,9 @@
     0 28px 70px -14px rgba(0, 0, 0, 0.78),
     0 6px 20px -4px rgba(0, 0, 0, 0.45),
     inset 0 1px 1px 0 rgb(255 255 255 / var(--lg-top-inset)),
-    inset 0 -1px 2px 0 rgba(0, 0, 0, 0.45);
+    inset 0 -1px 2px 0 rgba(0, 0, 0, 0.45),
+    0 var(--lg-sh-y) var(--lg-sh-blur) -2px rgb(0 0 0 / var(--lg-sh-a)),
+    inset 0 -6px 12px -6px rgb(0 0 0 / var(--lg-inner-a));
 }
 
 /* Directional specular bezel (1px stroke via mask-composite) */
@@ -197,6 +243,7 @@
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
+  opacity: var(--lg-rim-o);
   pointer-events: none;
   z-index: 4;
 }
@@ -226,6 +273,9 @@
 .liquid-glass-pill {
   position: relative;
   background:
+    linear-gradient(to bottom, rgb(255 255 255 / var(--lg-toprefl-a)), transparent 40%),
+    radial-gradient(ellipse 75% 50% at 50% 110%, rgb(255 255 255 / var(--lg-caustic-a)), transparent 70%),
+    linear-gradient(rgb(42 44 49 / var(--lg-frost-a)), rgb(42 44 49 / var(--lg-frost-a))),
     linear-gradient(to top, rgb(5 5 8 / var(--lg-scrim)), transparent 58%),
     radial-gradient(circle at 20% 0%, rgb(255 255 255 / var(--lg-pill-sheen-radial)), transparent 60%),
     linear-gradient(
@@ -239,7 +289,9 @@
   box-shadow:
     0 14px 36px -8px rgba(0, 0, 0, 0.68),
     inset 0 1px 0 0 rgb(255 255 255 / var(--lg-pill-top-inset)),
-    inset 0 -1px 1px 0 rgba(0, 0, 0, 0.35);
+    inset 0 -1px 1px 0 rgba(0, 0, 0, 0.35),
+    0 var(--lg-sh-y) var(--lg-sh-blur) -2px rgb(0 0 0 / var(--lg-sh-a)),
+    inset 0 -6px 12px -6px rgb(0 0 0 / var(--lg-inner-a));
 }
 
 .liquid-glass-pill::before {
@@ -258,6 +310,7 @@
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
+  opacity: var(--lg-rim-o);
   pointer-events: none;
   z-index: 4;
 }
@@ -282,6 +335,9 @@
  */
 .tint-balanced .liquid-glass {
   background:
+    linear-gradient(to bottom, rgb(255 255 255 / var(--lg-toprefl-a)), transparent 40%),
+    radial-gradient(ellipse 75% 50% at 50% 110%, rgb(255 255 255 / var(--lg-caustic-a)), transparent 70%),
+    linear-gradient(rgb(42 44 49 / var(--lg-frost-a)), rgb(42 44 49 / var(--lg-frost-a))),
     radial-gradient(circle at 12% 0%, rgba(255, 255, 255, 0.14), transparent 55%),
     linear-gradient(
       138deg,
@@ -296,7 +352,9 @@
     0 26px 64px -14px rgba(0, 0, 0, 0.72),
     0 6px 20px -4px rgba(0, 0, 0, 0.42),
     inset 0 1px 1px 0 rgba(255, 255, 255, 0.3),
-    inset 0 -1px 2px 0 rgba(0, 0, 0, 0.4);
+    inset 0 -1px 2px 0 rgba(0, 0, 0, 0.4),
+    0 var(--lg-sh-y) var(--lg-sh-blur) -2px rgb(0 0 0 / var(--lg-sh-a)),
+    inset 0 -6px 12px -6px rgb(0 0 0 / var(--lg-inner-a));
 }
 .tint-balanced .liquid-glass::before {
   background: linear-gradient(
@@ -310,6 +368,9 @@
 }
 .tint-balanced .liquid-glass-pill {
   background:
+    linear-gradient(to bottom, rgb(255 255 255 / var(--lg-toprefl-a)), transparent 40%),
+    radial-gradient(ellipse 75% 50% at 50% 110%, rgb(255 255 255 / var(--lg-caustic-a)), transparent 70%),
+    linear-gradient(rgb(42 44 49 / var(--lg-frost-a)), rgb(42 44 49 / var(--lg-frost-a))),
     linear-gradient(to top, rgba(5, 5, 8, 0.38), transparent 58%),
     radial-gradient(circle at 20% 0%, rgba(255, 255, 255, 0.15), transparent 60%),
     linear-gradient(
@@ -323,7 +384,9 @@
     0 14px 36px -8px rgba(0, 0, 0, 0.62),
     inset 0 1px 0 0 rgba(255, 255, 255, 0.42),
     inset 0 -1px 1px 0 rgba(255, 255, 255, 0.12),
-    inset 0 -8px 14px -8px rgba(0, 0, 0, 0.38);
+    inset 0 -8px 14px -8px rgba(0, 0, 0, 0.38),
+    0 var(--lg-sh-y) var(--lg-sh-blur) -2px rgb(0 0 0 / var(--lg-sh-a)),
+    inset 0 -6px 12px -6px rgb(0 0 0 / var(--lg-inner-a));
 }
 .tint-balanced .liquid-glass-pill::before {
   background: linear-gradient(
@@ -337,6 +400,9 @@
 
 .tint-clear .liquid-glass {
   background:
+    linear-gradient(to bottom, rgb(255 255 255 / var(--lg-toprefl-a)), transparent 40%),
+    radial-gradient(ellipse 75% 50% at 50% 110%, rgb(255 255 255 / var(--lg-caustic-a)), transparent 70%),
+    linear-gradient(rgb(42 44 49 / var(--lg-frost-a)), rgb(42 44 49 / var(--lg-frost-a))),
     radial-gradient(circle at 12% 0%, rgba(255, 255, 255, 0.17), transparent 55%),
     linear-gradient(
       138deg,
@@ -351,7 +417,9 @@
     0 24px 60px -14px rgba(0, 0, 0, 0.62),
     0 6px 20px -4px rgba(0, 0, 0, 0.38),
     inset 0 1px 1px 0 rgba(255, 255, 255, 0.36),
-    inset 0 -1px 2px 0 rgba(0, 0, 0, 0.36);
+    inset 0 -1px 2px 0 rgba(0, 0, 0, 0.36),
+    0 var(--lg-sh-y) var(--lg-sh-blur) -2px rgb(0 0 0 / var(--lg-sh-a)),
+    inset 0 -6px 12px -6px rgb(0 0 0 / var(--lg-inner-a));
 }
 .tint-clear .liquid-glass::before {
   background: linear-gradient(
@@ -370,6 +438,9 @@
      vignette layer sits inside the material, and the rim gets a
      dual highlight (bright top edge + soft bottom bounce). */
   background:
+    linear-gradient(to bottom, rgb(255 255 255 / var(--lg-toprefl-a)), transparent 40%),
+    radial-gradient(ellipse 75% 50% at 50% 110%, rgb(255 255 255 / var(--lg-caustic-a)), transparent 70%),
+    linear-gradient(rgb(42 44 49 / var(--lg-frost-a)), rgb(42 44 49 / var(--lg-frost-a))),
     linear-gradient(to top, rgba(5, 5, 8, 0.42), transparent 58%),
     radial-gradient(circle at 20% 0%, rgba(255, 255, 255, 0.19), transparent 62%),
     linear-gradient(
@@ -383,7 +454,9 @@
     0 14px 36px -8px rgba(0, 0, 0, 0.62),
     inset 0 1px 0 0 rgba(255, 255, 255, 0.5),
     inset 0 -1px 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 -8px 14px -8px rgba(0, 0, 0, 0.4);
+    inset 0 -8px 14px -8px rgba(0, 0, 0, 0.4),
+    0 var(--lg-sh-y) var(--lg-sh-blur) -2px rgb(0 0 0 / var(--lg-sh-a)),
+    inset 0 -6px 12px -6px rgb(0 0 0 / var(--lg-inner-a));
 }
 .tint-clear .liquid-glass-pill::before {
   background: linear-gradient(
@@ -453,6 +526,9 @@
   }
   .tint-clear .liquid-glass-pill svg {
     filter: none;
+  }
+  .glass-press {
+    transform: none;
   }
 }
 
