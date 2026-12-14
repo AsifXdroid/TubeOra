@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
-import { generateGlassDisplacementMap } from '../utils/glassSdf'
+import { generateGlassDisplacementMap, type RefractionMap } from '../utils/glassSdf'
+import { registerGlassPress } from '../utils/glassPress'
 
 interface LiquidGlassProps extends React.HTMLAttributes<HTMLDivElement> {
   children: React.ReactNode
@@ -29,10 +30,13 @@ function supportsUrlBackdropFilter(): boolean {
 }
 
 /**
- * Optical Apple Liquid Glass container inspired by Aave Labs & LiquidGlassDesign:
- * - Per-element convex bezel SDF displacement map (zero corner tearing)
- * - Subtle chromatic edge dispersion on Chromium engines with clean blur fallback
- * - Multi-layer directional specular rim + inner bevel highlight + pointer sheen
+ * Liquid Glass container. Material adopted from bilalgursen/liquid-glass
+ * (MIT, 2026-12-14): SDF refraction map with their ratio^8 falloff
+ * (glassSdf.ts), press spring morph driving refraction/blur/optics
+ * (glassPress.ts + glassPhysics.ts). Chromatic dispersion keeps
+ * TubeOra's existing 1 / 0.88 / 0.76 channel ratios. Specular rim +
+ * caustic/top-reflection/inner-shading layers live in index.css and
+ * read the press CSS vars this component's registration writes.
  */
 export function LiquidGlass({
   children,
@@ -49,10 +53,13 @@ export function LiquidGlass({
   ...rest
 }: LiquidGlassProps) {
   const ref = useRef<HTMLDivElement>(null)
+  const dispRRef = useRef<SVGFEDisplacementMapElement>(null)
+  const dispGRef = useRef<SVGFEDisplacementMapElement>(null)
+  const dispBRef = useRef<SVGFEDisplacementMapElement>(null)
   const rawId = useId()
   const filterId = `lg-refract-${rawId.replace(/:/g, '')}`
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 })
-  const [mapUrl, setMapUrl] = useState<string>('')
+  const [map, setMap] = useState<RefractionMap | null>(null)
 
   useEffect(() => {
     const el = ref.current
@@ -75,11 +82,42 @@ export function LiquidGlass({
 
   useEffect(() => {
     if (!refract || !supportsUrlBackdropFilter() || size.w === 0 || size.h === 0) return
-    const url = generateGlassDisplacementMap(size.w, size.h, radius, bezelWidth)
-    setMapUrl(url)
+    setMap(generateGlassDisplacementMap(size.w, size.h, radius, bezelWidth))
   }, [refract, size.w, size.h, radius, bezelWidth])
 
-  const useSvgRefraction = refract && Boolean(mapUrl) && supportsUrlBackdropFilter()
+  const useSvgRefraction = refract && Boolean(map) && supportsUrlBackdropFilter()
+  // Their map scale decodes offsets to px; refractionScale keeps its
+  // TubeOra meaning as a strength trim around the 18px reference.
+  const baseScale = map ? map.scale * (refractionScale / 18) : refractionScale
+
+  // Press spring morph: refraction rises and frost blur clears while
+  // pressed (their pressedLens), written straight to the SVG filter +
+  // backdrop blur so no React re-render happens per frame.
+  const baseScaleRef = useRef(baseScale)
+  baseScaleRef.current = baseScale
+  const blurRef = useRef(blurPx)
+  blurRef.current = blurPx
+  const brightnessRef = useRef(brightness)
+  brightnessRef.current = brightness
+  const filterIdRef = useRef(filterId)
+  filterIdRef.current = filterId
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    return registerGlassPress(el, {
+      swellX: 0.012,
+      swellY: 0.01,
+      onFrame: ({ refractMult, blurMult }) => {
+        const s = baseScaleRef.current * refractMult
+        dispRRef.current?.setAttribute('scale', String(s))
+        dispGRef.current?.setAttribute('scale', String(s * 0.88))
+        dispBRef.current?.setAttribute('scale', String(s * 0.76))
+        if (supportsUrlBackdropFilter()) {
+          el.style.backdropFilter = `url(#${filterIdRef.current}) blur(${(blurRef.current * blurMult).toFixed(2)}px) saturate(165%) brightness(${brightnessRef.current})`
+        }
+      },
+    })
+  }, [])
 
   return (
     <div
@@ -92,7 +130,8 @@ export function LiquidGlass({
           : {}),
         ...style,
       }}
-      className={`liquid-glass ${interactive ? 'glass-interactive group/glass' : ''} overflow-hidden ${className}`}
+      data-glass-press="liquid"
+      className={`liquid-glass glass-press ${interactive ? 'glass-interactive group/glass' : ''} overflow-hidden ${className}`}
       {...rest}
     >
       {useSvgRefraction && (
@@ -112,7 +151,7 @@ export function LiquidGlass({
               colorInterpolationFilters="sRGB"
             >
               <feImage
-                href={mapUrl}
+                href={map!.href}
                 x="0"
                 y="0"
                 width={size.w}
@@ -122,9 +161,10 @@ export function LiquidGlass({
               />
               {/* Subtle RGB Chromatic Dispersion across curved bezel */}
               <feDisplacementMap
+                ref={dispRRef}
                 in="SourceGraphic"
                 in2="sdfMap"
-                scale={refractionScale}
+                scale={baseScale}
                 xChannelSelector="R"
                 yChannelSelector="G"
                 result="dispR"
@@ -136,9 +176,10 @@ export function LiquidGlass({
                 result="onlyR"
               />
               <feDisplacementMap
+                ref={dispGRef}
                 in="SourceGraphic"
                 in2="sdfMap"
-                scale={refractionScale * 0.88}
+                scale={baseScale * 0.88}
                 xChannelSelector="R"
                 yChannelSelector="G"
                 result="dispG"
@@ -150,9 +191,10 @@ export function LiquidGlass({
                 result="onlyG"
               />
               <feDisplacementMap
+                ref={dispBRef}
                 in="SourceGraphic"
                 in2="sdfMap"
-                scale={refractionScale * 0.76}
+                scale={baseScale * 0.76}
                 xChannelSelector="R"
                 yChannelSelector="G"
                 result="dispB"
