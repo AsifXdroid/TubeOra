@@ -1,6 +1,6 @@
 [package]
 name = "tubeora"
-version = "0.4.0"
+version = "0.4.1"
 description = "TubeOra — pure-Rust YouTube alternative in Playora's Liquid Glass design"
 edition.workspace = true
 license.workspace = true
