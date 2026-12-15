@@ -29,5 +29,5 @@
     "test:lab": "bash scripts/test-lab.sh"
   },
   "type": "module",
-  "version": "0.4.1"
+  "version": "0.4.3"
 }
