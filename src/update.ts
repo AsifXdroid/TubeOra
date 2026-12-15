@@ -10,7 +10,8 @@ import { invoke } from '@tauri-apps/api/core'
  * builds, so install-over updates keep working).
  *
  * Design rules: silent on failure (offline = no banner, never an error
- * wall), auto-check at most once per 12 hours, no analytics, no extra
+ * wall), auto-check once per app launch, then sleeps until the next
+ * launch, no analytics, no extra
  * network calls beyond the one releases request.
  */
 
@@ -54,7 +55,7 @@ export async function currentVersion(): Promise<string> {
     const { getVersion } = await import('@tauri-apps/api/app')
     return await getVersion()
   } catch {
-    return '0.4.1'
+    return '0.4.3'
   }
 }
 

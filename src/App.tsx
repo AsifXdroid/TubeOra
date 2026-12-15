@@ -21,7 +21,6 @@ import {
 } from './api/youtube'
 import { click, haptic, hapticsEnabled, success, tick, warning } from './haptics'
 import {
-  autoCheckDue,
   checkForUpdate,
   currentVersion,
   markChecked,
@@ -185,7 +184,6 @@ export default function App() {
 
   useEffect(() => {
     void currentVersion().then(setAppVersion)
-    if (!autoCheckDue()) return
     void checkForUpdate()
       .then((info) => {
         markChecked()
