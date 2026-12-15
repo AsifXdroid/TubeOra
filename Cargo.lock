@@ -5836,6 +5836,7 @@ dependencies = [
 name = "youtube-core"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "rustypipe",
  "serde",
  "serde_json",

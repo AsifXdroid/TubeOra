@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-bg-service-stop"
+description = "Enables the bg_service_stop command without any pre-configured scope."
+commands.allow = ["bg_service_stop"]
+
+[[permission]]
+identifier = "deny-bg-service-stop"
+description = "Denies the bg_service_stop command without any pre-configured scope."
+commands.deny = ["bg_service_stop"]

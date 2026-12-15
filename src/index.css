@@ -2,39 +2,9 @@
 @tailwind components;
 @tailwind utilities;
 
-/*
- * TubeOra design v3 — Asif's UX structure, DARK theme + restrained pure glass.
- * Structure from his reference image (hero first, large cards + Subscribe
- * pill, compact search rows, suggestions, mini-player). Chrome v2
- * (2026-12-13 18:12 IST): navigation bar at the BOTTOM (squeezes to a Home
- * circle on scroll), search as a compact circle top-right. Theme: dark
- * tiered charcoal, red single accent (#e11d2e). Real frosted glass ONLY on
- * floating chrome (bottom nav bar, top-right search circle, mini-player,
- * player controls) — never behind content cards, never stacked.
- * Mobile/Android only (desktop deferred 2026-12-13).
- */
-
 @layer base {
   * {
     border-color: rgba(255, 255, 255, 0.08);
-  }
-
-  /*
-   * Fix G19 (scroll performance): off-screen feed cards/rows skip
-   * rendering work until they approach the viewport. Intrinsic
-   * sizes approximate the real heights (card: 16:9 thumb + title +
-   * channel row; row: 136px thumb row) so the scrollbar and the
-   * endless-scroll sentinel stay stable. `auto` in
-   * contain-intrinsic-size remembers the true size after first
-   * render.
-   */
-  .feed-card {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 340px;
-  }
-  .feed-row {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 96px;
   }
 
   html,
@@ -48,13 +18,20 @@
   body {
     overflow-x: clip;
     max-width: 100%;
+    background-color: #08090a;
+    color: #f7f8f8;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
 
-  body {
-    font-family: Inter, ui-sans-system, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-    background-color: #050506;
-    color: #f5f5f7;
-    -webkit-font-smoothing: antialiased;
+  .feed-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 320px;
+  }
+
+  .feed-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 96px;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -75,865 +52,284 @@
     width: 6px;
     height: 6px;
   }
+
   ::-webkit-scrollbar-track {
     background: transparent;
   }
+
   ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.12);
     border-radius: 9999px;
   }
+
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.24);
   }
 }
 
-/*
- * LEGACY glassmorphism material (v3.0): even frosted blur + uniform border.
- * Kept only as (a) the runtime fallback look when SVG refraction is
- * unsupported and (b) the "old" side of the v3.1 close-up comparison.
- * Superseded as the main material by true Liquid Glass below (v3.1,
- * 2026-12-13, per liquidglassdesign.com: refraction at the rim, directional
- * specular highlight, chromatic dispersion, adaptive tint).
- */
-.glass-chrome {
-  background:
-    linear-gradient(150deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.04) 55%, rgba(255, 255, 255, 0.06) 100%),
-    rgba(16, 16, 20, 0.58);
-  backdrop-filter: blur(20px) saturate(165%);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow:
-    0 20px 48px -14px rgba(0, 0, 0, 0.72),
-    0 4px 16px -6px rgba(0, 0, 0, 0.5),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
-    inset 0 -1px 1px 0 rgba(0, 0, 0, 0.35);
-}
-
-/*
- * TRUE LIQUID GLASS (v3.1) — adapted from Asif's Playora material
- * (Playora-ref/src/index.css, itself inspired by LiquidGlassDesign).
- *
- * .liquid-glass: refracting glass for STATIC floating chrome (Watch player
- * controls over the poster, suggestions search bar). The LiquidGlass
- * component injects an SVG SDF displacement backdrop-filter on Chromium
- * (rim refraction + RGB chromatic dispersion, clear centre); the CSS
- * backdrop blur below is the graceful fallback everywhere else, so chrome
- * is never invisible. Specular rim is DIRECTIONAL (masked 1px gradient,
- * bright at the 135deg light corner, fading opposite) — not a uniform
- * border. Floating chrome only; never behind content cards.
- */
-/*
- * v3.2 glass tokens — Asif (2026-12-13): "reduce the darkness inside the
- * glass". Base variables below are the v3.1 (darkest) values; the
- * lighter Balanced/Clear levels are the .tint-* overrides further down
- * (selected with ?tint=clear|balanced|v31). Exact values recorded in
- * DESIGN_V3_NOTES.md.
- */
-:root,
-.glass-variant-v31 {
-  --lg-fill: 0.42;
-  --lg-pill-base: 0.88;
-  --lg-brightness: 1.04;
-  --lg-rim-peak: 0.56;
-  --lg-rim-mid: 0.22;
-  --lg-rim-low: 0.04;
-  --lg-rim-tail: 0.24;
-  --lg-pill-rim-peak: 0.5;
-  --lg-pill-rim-mid: 0.14;
-  --lg-pill-rim-low: 0.04;
-  --lg-pill-rim-tail: 0.2;
-  --lg-top-inset: 0.26;
-  --lg-pill-top-inset: 0.28;
-  --lg-sheen-radial: 0.11;
-  --lg-sheen-a: 0.085;
-  --lg-sheen-b: 0.022;
-  --lg-sheen-c: 0.045;
-  --lg-pill-sheen-radial: 0.12;
-  --lg-pill-sheen-a: 0.1;
-  --lg-pill-sheen-b: 0.03;
-  --lg-pill-sheen-c: 0.05;
-  --lg-frost: 0.03;
-  --lg-scrim: 0;
-  --lg-text-shadow: none;
-  /* bilalgursen/liquid-glass press optics (2026-12-14): rest values of
-     pressedLens(0) with frostAtRest 0.12; glassPress.ts writes exact
-     per-element values every frame while pressed/settling. */
-  --lg-rim-o: 0.885;
-  --lg-caustic-a: 0.113;
-  --lg-toprefl-a: 0.132;
-  --lg-inner-a: 0.194;
-  --lg-frost-a: 0.06;
-  --lg-sh-a: 0.093;
-  --lg-sh-blur: 10px;
-  --lg-sh-y: 5px;
-  --lg-sx: 1;
-  --lg-sy: 1;
-}
-
-/* Press spring swell (their HOVER_X/HOVER_Y out-of-phase springs):
-   replaces the .pressable 0.98 shrink on glass chrome — their morph
-   swells into a lens instead of shrinking. */
-.glass-press {
-  transform: scale(var(--lg-sx, 1), var(--lg-sy, 1));
-}
-.glass-press.pressable {
-  transition: none;
-}
-.glass-press.pressable:active {
-  transform: scale(var(--lg-sx, 1), var(--lg-sy, 1));
-}
-
-/* Nav lens capsule (their GlassTabs lens travel): one capsule springs
-   between tabs with velocity stretch; transform-only, measured targets. */
-.nav-lens {
-  position: absolute;
-  left: 0;
-  top: 4px;
-  bottom: 4px;
-  width: 48px;
-  border-radius: 999px;
-  transform-origin: left center;
-  pointer-events: none;
-  background-image: linear-gradient(160deg, rgba(255,255,255,0.20), rgba(225,29,46,0.34) 55%, rgba(225,29,46,0.26));
-  box-shadow: inset 0 1px 0 0 rgba(255,255,255,0.35), inset 0 0 0 1px rgba(255,120,130,0.45), 0 4px 14px -4px rgba(225,29,46,0.45);
-}
-
-.liquid-glass {
-  position: relative;
-  background:
-    linear-gradient(to bottom, rgb(255 255 255 / var(--lg-toprefl-a)), transparent 40%),
-    radial-gradient(ellipse 75% 50% at 50% 110%, rgb(255 255 255 / var(--lg-caustic-a)), transparent 70%),
-    linear-gradient(rgb(42 44 49 / var(--lg-frost-a)), rgb(42 44 49 / var(--lg-frost-a))),
-    linear-gradient(to top, rgb(5 5 8 / var(--lg-scrim)), transparent 55%),
-    radial-gradient(circle at 12% 0%, rgb(255 255 255 / var(--lg-sheen-radial)), transparent 55%),
-    linear-gradient(
-      138deg,
-      rgb(255 255 255 / var(--lg-sheen-a)) 0%,
-      rgb(255 255 255 / var(--lg-sheen-b)) 48%,
-      rgb(255 255 255 / var(--lg-sheen-c)) 100%
-    ),
-    rgb(16 16 20 / var(--lg-fill));
-  backdrop-filter: blur(16px) saturate(165%) brightness(var(--lg-brightness));
-  -webkit-backdrop-filter: blur(16px) saturate(165%) brightness(var(--lg-brightness));
-  text-shadow: var(--lg-text-shadow);
-  box-shadow:
-    0 28px 70px -14px rgba(0, 0, 0, 0.78),
-    0 6px 20px -4px rgba(0, 0, 0, 0.45),
-    inset 0 1px 1px 0 rgb(255 255 255 / var(--lg-top-inset)),
-    inset 0 -1px 2px 0 rgba(0, 0, 0, 0.45),
-    0 var(--lg-sh-y) var(--lg-sh-blur) -2px rgb(0 0 0 / var(--lg-sh-a)),
-    inset 0 -6px 12px -6px rgb(0 0 0 / var(--lg-inner-a));
-}
-
-/* Directional specular bezel (1px stroke via mask-composite) */
-.liquid-glass::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: linear-gradient(
-    135deg,
-    rgb(255 255 255 / var(--lg-rim-peak)) 0%,
-    rgb(255 255 255 / var(--lg-rim-mid)) 22%,
-    rgb(255 255 255 / var(--lg-rim-low)) 55%,
-    rgb(255 255 255 / var(--lg-rim-low)) 78%,
-    rgb(255 255 255 / var(--lg-rim-tail)) 100%
-  );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: var(--lg-rim-o);
-  pointer-events: none;
-  z-index: 4;
-}
-
-/* Tactile micro-frost highlight, kept lightweight for GPU compositing */
-.liquid-glass::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(circle at 85% 100%, rgb(255 255 255 / var(--lg-frost)), transparent 50%);
-  pointer-events: none;
-  z-index: 1;
-}
-
-.glass-interactive-glow {
-  background: radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.08), transparent 60%);
-}
-
-/*
- * .liquid-glass-pill: floating chrome over SCROLLING content (bottom nav
- * bar, top-right search circle, mini-player). Playora "Track 2" lesson:
- * NO live backdrop blur here — it would re-rasterise every scroll frame.
- * Semi-opaque solid base (rgba(18,19,22,0.88)) + directional specular
- * sheen instead; reads as glass, costs nothing per scroll frame.
- */
-.liquid-glass-pill {
-  position: relative;
-  background:
-    linear-gradient(to bottom, rgb(255 255 255 / var(--lg-toprefl-a)), transparent 40%),
-    radial-gradient(ellipse 75% 50% at 50% 110%, rgb(255 255 255 / var(--lg-caustic-a)), transparent 70%),
-    linear-gradient(rgb(42 44 49 / var(--lg-frost-a)), rgb(42 44 49 / var(--lg-frost-a))),
-    linear-gradient(to top, rgb(5 5 8 / var(--lg-scrim)), transparent 58%),
-    radial-gradient(circle at 20% 0%, rgb(255 255 255 / var(--lg-pill-sheen-radial)), transparent 60%),
-    linear-gradient(
-      150deg,
-      rgb(255 255 255 / var(--lg-pill-sheen-a)) 0%,
-      rgb(255 255 255 / var(--lg-pill-sheen-b)) 60%,
-      rgb(255 255 255 / var(--lg-pill-sheen-c)) 100%
-    );
-  background-color: rgb(18 19 22 / var(--lg-pill-base));
-  text-shadow: var(--lg-text-shadow);
-  box-shadow:
-    0 14px 36px -8px rgba(0, 0, 0, 0.68),
-    inset 0 1px 0 0 rgb(255 255 255 / var(--lg-pill-top-inset)),
-    inset 0 -1px 1px 0 rgba(0, 0, 0, 0.35),
-    0 var(--lg-sh-y) var(--lg-sh-blur) -2px rgb(0 0 0 / var(--lg-sh-a)),
-    inset 0 -6px 12px -6px rgb(0 0 0 / var(--lg-inner-a));
-}
-
-.liquid-glass-pill::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1px;
-  background: linear-gradient(
-    145deg,
-    rgb(255 255 255 / var(--lg-pill-rim-peak)) 0%,
-    rgb(255 255 255 / var(--lg-pill-rim-mid)) 30%,
-    rgb(255 255 255 / var(--lg-pill-rim-low)) 62%,
-    rgb(255 255 255 / var(--lg-pill-rim-tail)) 100%
-  );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: var(--lg-rim-o);
-  pointer-events: none;
-  z-index: 4;
-}
-
-/*
- * v3.2 TINT VARIANTS (2026-12-13 15:58 IST — Asif: "reduce the darkness
- * inside the glass"). Same material/structure as v3.1; only the tint
- * tokens change. Selected by a .tint-clear / .tint-balanced wrapper
- * (App reads ?tint=; the compare screen wraps each panel separately).
- * v3.1 values remain the un-wrapped defaults for comparison.
- *
- * BALANCED — halfway between v3.1 and CLEAR:
- *   refract base rgba(18,20,26,0.32), backdrop blur 13px / brightness 1.06
- *   specular-solid rgba(24,26,32,0.74)
- * CLEAR — glass reads clear, backdrop light/colour come through:
- *   refract base rgba(20,22,28,0.22), backdrop blur 12px / brightness 1.10
- *   specular-solid rgba(28,30,36,0.62), stronger top specular sheen,
- *   rim lensing slightly stronger (refractionScale boost in App).
- * Legibility (CLEAR): pill text gets a soft shadow + brighter label tones
- * so white text stays readable over the brightest thumbnails; the pill
- * itself stays light — no return to full dark glass.
- */
-.tint-balanced .liquid-glass {
-  background:
-    linear-gradient(to bottom, rgb(255 255 255 / var(--lg-toprefl-a)), transparent 40%),
-    radial-gradient(ellipse 75% 50% at 50% 110%, rgb(255 255 255 / var(--lg-caustic-a)), transparent 70%),
-    linear-gradient(rgb(42 44 49 / var(--lg-frost-a)), rgb(42 44 49 / var(--lg-frost-a))),
-    radial-gradient(circle at 12% 0%, rgba(255, 255, 255, 0.14), transparent 55%),
-    linear-gradient(
-      138deg,
-      rgba(255, 255, 255, 0.1) 0%,
-      rgba(255, 255, 255, 0.03) 48%,
-      rgba(255, 255, 255, 0.055) 100%
-    ),
-    rgba(18, 20, 26, 0.32);
-  backdrop-filter: blur(13px) saturate(170%) brightness(1.06);
-  -webkit-backdrop-filter: blur(13px) saturate(170%) brightness(1.06);
-  box-shadow:
-    0 26px 64px -14px rgba(0, 0, 0, 0.72),
-    0 6px 20px -4px rgba(0, 0, 0, 0.42),
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.3),
-    inset 0 -1px 2px 0 rgba(0, 0, 0, 0.4),
-    0 var(--lg-sh-y) var(--lg-sh-blur) -2px rgb(0 0 0 / var(--lg-sh-a)),
-    inset 0 -6px 12px -6px rgb(0 0 0 / var(--lg-inner-a));
-}
-.tint-balanced .liquid-glass::before {
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.62) 0%,
-    rgba(255, 255, 255, 0.25) 22%,
-    rgba(255, 255, 255, 0.05) 55%,
-    rgba(255, 255, 255, 0.09) 78%,
-    rgba(255, 255, 255, 0.27) 100%
-  );
-}
-.tint-balanced .liquid-glass-pill {
-  background:
-    linear-gradient(to bottom, rgb(255 255 255 / var(--lg-toprefl-a)), transparent 40%),
-    radial-gradient(ellipse 75% 50% at 50% 110%, rgb(255 255 255 / var(--lg-caustic-a)), transparent 70%),
-    linear-gradient(rgb(42 44 49 / var(--lg-frost-a)), rgb(42 44 49 / var(--lg-frost-a))),
-    linear-gradient(to top, rgba(5, 5, 8, 0.38), transparent 58%),
-    radial-gradient(circle at 20% 0%, rgba(255, 255, 255, 0.15), transparent 60%),
-    linear-gradient(
-      150deg,
-      rgba(255, 255, 255, 0.12) 0%,
-      rgba(255, 255, 255, 0.035) 60%,
-      rgba(255, 255, 255, 0.06) 100%
-    );
-  background-color: rgba(22, 24, 30, 0.84);
-  box-shadow:
-    0 14px 36px -8px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 1px 0 rgba(255, 255, 255, 0.12),
-    inset 0 -8px 14px -8px rgba(0, 0, 0, 0.38),
-    0 var(--lg-sh-y) var(--lg-sh-blur) -2px rgb(0 0 0 / var(--lg-sh-a)),
-    inset 0 -6px 12px -6px rgb(0 0 0 / var(--lg-inner-a));
-}
-.tint-balanced .liquid-glass-pill::before {
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.58) 0%,
-    rgba(255, 255, 255, 0.17) 30%,
-    rgba(255, 255, 255, 0.04) 62%,
-    rgba(255, 255, 255, 0.23) 100%
-  );
-}
-
-.tint-clear .liquid-glass {
-  background:
-    linear-gradient(to bottom, rgb(255 255 255 / var(--lg-toprefl-a)), transparent 40%),
-    radial-gradient(ellipse 75% 50% at 50% 110%, rgb(255 255 255 / var(--lg-caustic-a)), transparent 70%),
-    linear-gradient(rgb(42 44 49 / var(--lg-frost-a)), rgb(42 44 49 / var(--lg-frost-a))),
-    radial-gradient(circle at 12% 0%, rgba(255, 255, 255, 0.17), transparent 55%),
-    linear-gradient(
-      138deg,
-      rgba(255, 255, 255, 0.13) 0%,
-      rgba(255, 255, 255, 0.035) 48%,
-      rgba(255, 255, 255, 0.07) 100%
-    ),
-    rgba(20, 22, 28, 0.22);
-  backdrop-filter: blur(12px) saturate(175%) brightness(1.1);
-  -webkit-backdrop-filter: blur(12px) saturate(175%) brightness(1.1);
-  box-shadow:
-    0 24px 60px -14px rgba(0, 0, 0, 0.62),
-    0 6px 20px -4px rgba(0, 0, 0, 0.38),
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.36),
-    inset 0 -1px 2px 0 rgba(0, 0, 0, 0.36),
-    0 var(--lg-sh-y) var(--lg-sh-blur) -2px rgb(0 0 0 / var(--lg-sh-a)),
-    inset 0 -6px 12px -6px rgb(0 0 0 / var(--lg-inner-a));
-}
-.tint-clear .liquid-glass::before {
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.72) 0%,
-    rgba(255, 255, 255, 0.3) 22%,
-    rgba(255, 255, 255, 0.05) 55%,
-    rgba(255, 255, 255, 0.1) 78%,
-    rgba(255, 255, 255, 0.3) 100%
-  );
-}
-.tint-clear .liquid-glass-pill {
-  /* Fix G17: legibility first, within the no-lag guardrail — the
-     pill stays specular-solid (no live backdrop blur over
-     scrolling content), but its base is more opaque, a bottom
-     vignette layer sits inside the material, and the rim gets a
-     dual highlight (bright top edge + soft bottom bounce). */
-  background:
-    linear-gradient(to bottom, rgb(255 255 255 / var(--lg-toprefl-a)), transparent 40%),
-    radial-gradient(ellipse 75% 50% at 50% 110%, rgb(255 255 255 / var(--lg-caustic-a)), transparent 70%),
-    linear-gradient(rgb(42 44 49 / var(--lg-frost-a)), rgb(42 44 49 / var(--lg-frost-a))),
-    linear-gradient(to top, rgba(5, 5, 8, 0.42), transparent 58%),
-    radial-gradient(circle at 20% 0%, rgba(255, 255, 255, 0.19), transparent 62%),
-    linear-gradient(
-      150deg,
-      rgba(255, 255, 255, 0.15) 0%,
-      rgba(255, 255, 255, 0.04) 60%,
-      rgba(255, 255, 255, 0.075) 100%
-    );
-  background-color: rgba(24, 26, 32, 0.78);
-  box-shadow:
-    0 14px 36px -8px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.5),
-    inset 0 -1px 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 -8px 14px -8px rgba(0, 0, 0, 0.4),
-    0 var(--lg-sh-y) var(--lg-sh-blur) -2px rgb(0 0 0 / var(--lg-sh-a)),
-    inset 0 -6px 12px -6px rgb(0 0 0 / var(--lg-inner-a));
-}
-.tint-clear .liquid-glass-pill::before {
-  background: linear-gradient(
-    145deg,
-    rgba(255, 255, 255, 0.68) 0%,
-    rgba(255, 255, 255, 0.21) 30%,
-    rgba(255, 255, 255, 0.05) 62%,
-    rgba(255, 255, 255, 0.27) 100%
-  );
-}
-/* CLEAR legibility aid (lightest possible): soft text shadow + brighter
- * label tones inside the clear pill, so white text survives the brightest
- * thumbnails without darkening the whole glass. The same aid covers the
- * refracting glass (Watch controls over the bright poster, bottom nav
- * over bright thumbnails) — minimum local fix, glass stays light. */
-.tint-clear .liquid-glass-pill,
-.tint-clear .liquid-glass {
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
-}
-.tint-clear .liquid-glass-pill svg,
-.tint-clear .liquid-glass svg {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
-}
-/* BALANCED: milder shadow only — its darker base already carries text. */
-.tint-balanced .liquid-glass-pill,
-.tint-balanced .liquid-glass {
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
-}
-.tint-clear .glass-search-label {
-  color: #ececf0;
-}
-.tint-clear .glass-subtext {
-  color: #d8d8df;
-}
-
-/* Solid fallback: reduced transparency → opaque chrome, always legible.
- * Variant selectors included so the fallback beats tint overrides. */
-.glass-solid-fallback,
-.tint-clear .glass-solid-fallback,
-.tint-balanced .glass-solid-fallback {
-  background: #17171b;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .liquid-glass,
-  .liquid-glass-pill,
-  .glass-chrome,
-  .tint-clear .liquid-glass,
-  .tint-clear .liquid-glass-pill,
-  .tint-balanced .liquid-glass,
-  .tint-balanced .liquid-glass-pill {
-    background: #17171b;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    text-shadow: none;
+@keyframes posterShimmer {
+  0% {
+    transform: translateX(-100%);
   }
-  .liquid-glass::before,
-  .liquid-glass::after,
-  .liquid-glass-pill::before,
-  .tint-clear .liquid-glass::before,
-  .tint-clear .liquid-glass-pill::before,
-  .tint-balanced .liquid-glass::before,
-  .tint-balanced .liquid-glass-pill::before {
-    display: none;
-  }
-  .tint-clear .liquid-glass-pill svg {
-    filter: none;
-  }
-  .glass-press {
-    transform: none;
-  }
-}
-
-/* Solid content tiers (no glass behind cards) */
-.surface-1 {
-  background-color: #101013;
-}
-.surface-2 {
-  background-color: #17171b;
-}
-.surface-3 {
-  background-color: #1e1e23;
-}
-
-.soft-shadow {
-  box-shadow:
-    0 14px 36px -14px rgba(0, 0, 0, 0.65),
-    0 3px 10px -3px rgba(0, 0, 0, 0.45);
-}
-
-/* Horizontal chip rows: scrollable without visible scrollbar */
-.shelf-scroll {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.shelf-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-/* Calm keyboard focus on dark theme */
-:focus-visible {
-  outline: 2px solid #e11d2e;
-  outline-offset: 2px;
-}
-
-/*
- * v3.3 MOTION TOKENS (2026-12-13) — learned from Asif's sources
- * (see MOTION_HAPTICS_LEARNING.md): Material 3 motion physics
- * (standard vs expressive schemes; spatial vs effects spring tokens),
- * WWDC18 Designing Fluid Interfaces (interruptibility first; springs
- * over fixed curves), WWDC19 Designing Audio-Haptic Experiences
- * (causality / harmony / utility), Apple HIG Playing haptics,
- * Android/AOSP haptics guidance.
- *
- * CSS cannot run true springs, so each token records its spring
- * intent (damping ratio + stiffness, M3-style) next to the
- * cubic-bezier approximation used in this preview. The real app
- * implements these as retargetable springs (WAAPI/spring solver):
- * every animation starts from the current value + velocity, so it
- * can be interrupted and redirected mid-flight and never blocks
- * input (WWDC18). CSS transitions approximate this: they retarget
- * from the current interpolated value when interrupted.
- *
- * STANDARD scheme is the house feel (calm, no overshoot).
- * EXPRESSIVE (slight overshoot) is reserved for ONE beat only:
- * Play press / mini-player expand. Transform/opacity only.
- */
-:root {
-  /* Spatial — movement & scale (spring intent → CSS approximation) */
-  --motion-spatial-fast: cubic-bezier(0.2, 0, 0, 1); /* damping 1.0, stiffness 700 · press return */
-  --motion-spatial-default: cubic-bezier(0.2, 0, 0, 1); /* damping 1.0, stiffness 380 · nav pill, card settle */
-  --motion-spatial-slow: cubic-bezier(0.2, 0, 0, 1); /* damping 1.0, stiffness 200 · hero settle */
-  --motion-spatial-expressive: cubic-bezier(0.34, 1.32, 0.64, 1); /* damping 0.62, stiffness 380 · Play / mini-expand ONLY */
-  /* Effects — opacity & colour (no overshoot ever) */
-  --motion-effects-fast: cubic-bezier(0.3, 0, 0.8, 0.15); /* damping 1.0, stiffness 900 */
-  --motion-effects-default: cubic-bezier(0.2, 0, 0, 1); /* damping 1.0, stiffness 500 */
-  --motion-effects-slow: cubic-bezier(0.2, 0, 0, 1); /* damping 1.0, stiffness 300 */
-}
-
-/* Card / row press: 0.98 → 1 spatial-fast (WWDC18: feedback is
- * continuous and 1:1 with the touch; release retargets to rest). */
-.pressable {
-  transition: transform 180ms var(--motion-spatial-fast);
-}
-.pressable:active {
-  transform: scale(0.98);
-}
-
-/* The one expressive beat: Play press / mini-player expand.
- * Slight overshoot on release; nowhere else (M3 expressive scheme). */
-.pressable-expressive {
-  transition: transform 380ms var(--motion-spatial-expressive);
-}
-.pressable-expressive:active {
-  transform: scale(0.95);
-}
-
-/* Nav tab: active-pill tint is an effects change (200ms); the press
- * itself is spatial-fast. Haptic TICK fires on the same frame as the
- * visual change (WWDC19 harmony).
- * Fix #1 (2026-12-13, Asif on Firefox Android: nav taps "not
- * responding"): touch-action manipulation kills the double-tap-zoom
- * tap delay; user-select/touch-callout off stops long-press text
- * selection on the Home label from eating the tap. */
-.nav-tab {
-  touch-action: manipulation;
-  -webkit-touch-callout: none;
-  user-select: none;
-  -webkit-user-select: none;
-  transition:
-    color 200ms var(--motion-effects-default),
-    background-color 200ms var(--motion-effects-default),
-    transform 180ms var(--motion-spatial-fast);
-}
-.nav-tab:active {
-  transform: scale(0.94);
-}
-
-/* Opacity-only fades (effects tokens; kept under reduced motion). */
-.motion-fade {
-  transition: opacity 200ms var(--motion-effects-default);
-}
-
-/* Hero settle on Home mount: spatial-slow, transform/opacity only.
- * Real app: parallax variant is a phone-check item; disabled under
- * reduced motion (see block below). */
-@keyframes hero-settle {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-.hero-settle {
-  animation: hero-settle 400ms var(--motion-spatial-slow) both;
-}
-
-/* Shelf: momentum + snap resting points (WWDC18 momentum projection;
- * native scroll-snap projects to the nearest poster). */
-.shelf-scroll {
-  scroll-behavior: smooth;
-  overscroll-behavior-x: contain;
-}
-
-/*
- * Smoothness (Asif, 2026-12-13 16:07 IST: "Make sure to keep it
- * smooth"): chrome v2's floating surfaces (bottom nav bar, top-right
- * search circle, mini-player) are ALL specular-solid
- * (.liquid-glass-pill) — no live backdrop blur over scrolling
- * content, so scrolling never repaints a filter. Refracting
- * .liquid-glass is reserved for static surfaces (Watch player
- * controls, suggestions search bar): <=1 backdrop-filter surface
- * per screen in chrome v2.
- */
-
-/* Reduced motion: kill scale/parallax/overshoot, keep opacity.
- * Overrides the global duration collapse for .motion-fade only. */
-@media (prefers-reduced-motion: reduce) {
-  html .pressable,
-  html .pressable-expressive,
-  html .nav-tab {
-    transition: none !important;
-  }
-  html .pressable:active,
-  html .pressable-expressive:active,
-  html .nav-tab:active {
-    transform: none;
-  }
-  html .hero-settle {
-    animation: none;
-  }
-  html .motion-fade {
-    transition: opacity 120ms linear !important;
-  }
-  html .shelf-scroll {
-    scroll-behavior: auto;
-  }
-}
-
-/*
- * v3.3 motion additions (2026-12-13) — congruent haptic+motion events.
- * Transform/opacity only; will-change only while an entrance runs;
- * reduced-motion block below neutralises spatial movement.
- */
-
-/* Mini-player entrance: slide-up spatial-expressive (the one overshoot
- * beat, shared with Play press) + soft thud on land (fired from JS on
- * mount, timed to the settle). Collision feel per Google Sound & Touch.
- * Fill is BACKWARDS (not both) so that after the entrance, chrome v2's
- * JS-driven transform (settle above the squeezed nav row) applies —
- * a forwards fill would override the inline transform forever. */
-@keyframes miniplayer-enter {
-  from {
-    opacity: 0;
-    transform: translateY(18px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-.miniplayer-enter {
-  animation: miniplayer-enter 380ms var(--motion-spatial-expressive) backwards;
-  will-change: transform, opacity;
-}
-
-/* Search bar entrance when the top-right search circle opens search:
- * spatial-default scale/fade morph. */
-@keyframes searchbar-enter {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-.searchbar-enter {
-  animation: searchbar-enter 320ms var(--motion-spatial-default) both;
-  will-change: transform, opacity;
-}
-
-/* Watch controls fade (effects spring): opacity only, retargetable. */
-.controls-fade {
-  transition: opacity 200ms var(--motion-effects-default);
-}
-
-/* Play/pause icon morph: quick scale settle on swap. */
-@keyframes icon-morph {
-  from {
-    opacity: 0.4;
-    transform: scale(0.82);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-.icon-morph {
-  animation: icon-morph 180ms var(--motion-spatial-fast) both;
-}
-
-/* Chip settle: press scale (pressable) + effects tint on select. */
-.chip-settle {
-  transition:
-    transform 180ms var(--motion-spatial-fast),
-    background-color 200ms var(--motion-effects-default),
-    color 200ms var(--motion-effects-default);
-}
-
-/* Subscribe/Save pill fill change (effects) with press scale. */
-.pill-fill {
-  transition:
-    transform 180ms var(--motion-spatial-fast),
-    background-color 200ms var(--motion-effects-default),
-    color 200ms var(--motion-effects-default);
-}
-.pill-fill:active {
-  transform: scale(0.97);
-}
-
-/* Haptics settings toggle (Library): thumb slides with spatial-fast;
- * the toggle haptic fires on the same frame as the thumb lands. */
-.toggle-thumb {
-  transition: transform 180ms var(--motion-spatial-fast);
-}
-.toggle-track {
-  transition: background-color 200ms var(--motion-effects-default);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html .miniplayer-enter,
-  html .searchbar-enter,
-  html .icon-morph {
-    animation: none;
-  }
-  html .controls-fade,
-  html .chip-settle,
-  html .pill-fill,
-  html .toggle-thumb,
-  html .toggle-track {
-    transition: none !important;
-  }
-  html .pill-fill:active {
-    transform: none;
-  }
-}
-
-/*
- * Fix #3 (2026-12-13, Asif's comment queue): YouTube-style loading
- * skeletons — fake shadow cards in the real layout geometry, no text
- * message. Solid tiered-charcoal tones (surface-3 for text/avatar
- * blocks, surface-2 for thumbnail areas) with a transform-only
- * gradient shimmer sweep; no backdrop-filter, so scrolling a
- * skeleton screen costs nothing extra. Reduced motion: static
- * blocks, shimmer fully off.
- */
-.skeleton {
-  position: relative;
-  overflow: hidden;
-  background-color: #1e1e23;
-}
-.skeleton-soft {
-  position: relative;
-  overflow: hidden;
-  background-color: #17171b;
-}
-.skeleton::after,
-.skeleton-soft::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.07) 50%, transparent 80%);
-  transform: translateX(-100%);
-  animation: skeleton-shimmer 1.5s ease-in-out infinite;
-}
-@keyframes skeleton-shimmer {
-  to {
+  100% {
     transform: translateX(100%);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  html .skeleton::after,
-  html .skeleton-soft::after {
-    animation: none;
-    display: none;
+
+@layer components {
+  /* Linear deep obsidian base (Playora canvas) */
+  .linear-canvas {
+    background-color: #08090a;
+  }
+
+  /* Playora Liquid Glass Surface */
+  .liquid-glass {
+    position: relative;
+    background:
+      radial-gradient(circle at 12% 0%, rgba(255, 255, 255, 0.11), transparent 55%),
+      linear-gradient(
+        138deg,
+        rgba(255, 255, 255, 0.085) 0%,
+        rgba(255, 255, 255, 0.022) 48%,
+        rgba(255, 255, 255, 0.045) 100%
+      );
+    box-shadow:
+      0 28px 70px -14px rgba(0, 0, 0, 0.78),
+      0 6px 20px -4px rgba(0, 0, 0, 0.45),
+      inset 0 1px 1px 0 rgba(255, 255, 255, 0.26),
+      inset 0 -1px 2px 0 rgba(0, 0, 0, 0.45);
+  }
+
+  .liquid-glass::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.56) 0%,
+      rgba(255, 255, 255, 0.22) 22%,
+      rgba(255, 255, 255, 0.04) 55%,
+      rgba(255, 255, 255, 0.08) 78%,
+      rgba(255, 255, 255, 0.24) 100%
+    );
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  .liquid-glass::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(circle at 85% 100%, rgba(255, 255, 255, 0.03), transparent 50%);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* Floating Pill & Quick-Button Specular Glass (zero live backdrop-filter over scrolling content) */
+  .liquid-glass-pill {
+    position: relative;
+    background:
+      radial-gradient(circle at 20% 0%, rgba(255, 255, 255, 0.12), transparent 60%),
+      linear-gradient(
+        150deg,
+        rgba(255, 255, 255, 0.1) 0%,
+        rgba(255, 255, 255, 0.03) 60%,
+        rgba(255, 255, 255, 0.05) 100%
+      );
+    background-color: rgba(18, 19, 22, 0.88);
+    box-shadow:
+      0 14px 36px -8px rgba(0, 0, 0, 0.68),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.28),
+      inset 0 -1px 1px 0 rgba(0, 0, 0, 0.35);
+    transition:
+      background 0.25s ease,
+      box-shadow 0.25s ease,
+      transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .liquid-glass-pill:hover,
+  .liquid-glass-pill:focus-within {
+    box-shadow:
+      0 14px 36px -8px rgba(0, 0, 0, 0.68),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.42),
+      inset 0 -1px 1px 0 rgba(0, 0, 0, 0.35);
+  }
+
+  .liquid-glass-pill::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.5) 0%,
+      rgba(255, 255, 255, 0.14) 30%,
+      rgba(255, 255, 255, 0.04) 62%,
+      rgba(255, 255, 255, 0.2) 100%
+    );
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  /* Poster / Thumbnail Card Specular Rim Border */
+  .poster-specular-frame {
+    position: relative;
+  }
+
+  .poster-specular-frame::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(
+      140deg,
+      rgba(255, 255, 255, 0.42) 0%,
+      rgba(255, 255, 255, 0.1) 35%,
+      rgba(255, 255, 255, 0.03) 70%,
+      rgba(255, 255, 255, 0.16) 100%
+    );
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: 10;
+    transition: opacity 0.25s ease;
+  }
+
+  .poster-specular-frame:hover::before {
+    background: linear-gradient(
+      140deg,
+      rgba(255, 255, 255, 0.65) 0%,
+      rgba(255, 255, 255, 0.2) 38%,
+      rgba(255, 255, 255, 0.06) 70%,
+      rgba(255, 255, 255, 0.28) 100%
+    );
+  }
+
+  /* Active sliding pill indicator inside nav */
+  .liquid-active-indicator {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.2) 0%,
+      rgba(255, 255, 255, 0.07) 100%
+    );
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.36),
+      inset 0 -1px 1px 0 rgba(0, 0, 0, 0.25),
+      0 4px 14px rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+
+  .poster-shimmer {
+    background: linear-gradient(
+      110deg,
+      transparent 20%,
+      rgba(255, 255, 255, 0.08) 45%,
+      rgba(255, 255, 255, 0.14) 50%,
+      rgba(255, 255, 255, 0.08) 55%,
+      transparent 80%
+    );
+    animation: posterShimmer 1.6s ease-in-out infinite;
+  }
+
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background-color: rgba(255, 255, 255, 0.06);
+  }
+
+  .skeleton::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      110deg,
+      transparent 20%,
+      rgba(255, 255, 255, 0.08) 45%,
+      rgba(255, 255, 255, 0.14) 50%,
+      rgba(255, 255, 255, 0.08) 55%,
+      transparent 80%
+    );
+    animation: posterShimmer 1.6s ease-in-out infinite;
   }
 }
 
-/*
- * Fix #5 (2026-12-13): player settings sheet — quality/speed/loop
- * behind the gear. Entrance is a spatial-default slide-up with an
- * effects fade (transform/opacity only); under reduced motion the
- * sheet appears instantly with no slide.
- */
-@keyframes settings-sheet-enter {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+/* Scroll rows */
+.scroll-row {
+  overscroll-behavior: contain;
+  scrollbar-width: none;
 }
-.settings-sheet {
-  animation: settings-sheet-enter 260ms var(--motion-spatial-default) both;
-  will-change: transform, opacity;
-}
-@media (prefers-reduced-motion: reduce) {
-  html .settings-sheet {
-    animation: none;
-  }
+.scroll-row::-webkit-scrollbar {
+  display: none;
 }
 
-/*
- * Fix #8 (2026-12-13): the player holds the video thumbnail until the
- * first frame is presented, then crossfades it out (opacity only,
- * ~200ms). The loading indicator is a transform-only ring spinner
- * centred over the poster / held frame. Reduced motion: the poster
- * swap is instant and the spinner becomes three static dots (the
- * role="status" wrapper still announces the loading state).
- */
-/* Fix #9: scroll-docked miniplayer — the same frame shrinks to
-   the top-left corner; width/top/left animate on an M3-ish spring
-   curve. Solid shadow only (no backdrop blur over scrolling
-   content, per the no-lag guardrail). */
-.player-dock {
-  transition:
-    width 320ms cubic-bezier(0.2, 0.9, 0.25, 1.15),
-    top 320ms cubic-bezier(0.2, 0.9, 0.25, 1.15),
-    left 320ms cubic-bezier(0.2, 0.9, 0.25, 1.15),
-    border-radius 320ms ease;
-  box-shadow: 0 18px 44px -12px rgba(0, 0, 0, 0.75);
+/* Pressable spring feel */
+.pressable {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
 }
-.player-poster {
-  transition: opacity 200ms ease;
+.pressable:active {
+  transform: scale(0.97);
 }
-.player-hold-frame {
-  transition: opacity 200ms ease;
-}
-.player-spinner {
-  display: block;
-  width: 40px;
-  height: 40px;
-  border-radius: 9999px;
-  border: 3px solid rgba(255, 255, 255, 0.25);
-  border-top-color: rgba(255, 255, 255, 0.92);
-  animation: player-spin 0.8s linear infinite;
-  will-change: transform;
-}
-@keyframes player-spin {
+
+/* Player spinner & transitions */
+@keyframes spin360 {
   to {
     transform: rotate(360deg);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  html .player-poster,
-  html .player-hold-frame,
-  html .player-dock {
-    transition: none;
+
+.player-spinner {
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  border: 2.5px solid rgba(255, 255, 255, 0.18);
+  border-top-color: #ffffff;
+  animation: spin360 0.75s linear infinite;
+}
+
+.player-poster,
+.player-hold-frame {
+  transition: opacity 200ms ease;
+}
+
+/* Settings sheet & modal entrance */
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
   }
-  html .player-spinner {
-    animation: none;
-    width: 44px;
-    height: 12px;
-    border: none;
-    border-radius: 0;
-    background-image:
-      radial-gradient(circle 4px at 6px 50%, rgba(255, 255, 255, 0.92) 98%, transparent),
-      radial-gradient(circle 4px at 22px 50%, rgba(255, 255, 255, 0.92) 98%, transparent),
-      radial-gradient(circle 4px at 38px 50%, rgba(255, 255, 255, 0.92) 98%, transparent);
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
+}
+
+.settings-sheet {
+  animation: sheetSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes pageFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-enter {
+  animation: pageFadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }

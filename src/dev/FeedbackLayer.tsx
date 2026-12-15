@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { devBridgeUrl } from '../api/youtube'
+import { devBridgeUrl, isDevBridge } from '../api/youtube'
 
 /**
  * Dev-only long-press feedback layer (live preview builds only; mounted
@@ -78,6 +78,7 @@ export default function FeedbackLayer() {
   // Fix notices: on load, fetch what Yue fixed; show unacknowledged ones
   // in a popup. OK marks them read (localStorage), so each shows once.
   useEffect(() => {
+    if (!isDevBridge) return
     let acked: string[] = []
     try {
       acked = JSON.parse(localStorage.getItem('tubeora-fixed-acked') || '[]')

@@ -295,6 +295,30 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the bg_service_stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bg-service-stop",
+          "markdownDescription": "Enables the bg_service_stop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bg_service_stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bg-service-stop",
+          "markdownDescription": "Denies the bg_service_stop command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bg_service_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bg-service-update",
+          "markdownDescription": "Enables the bg_service_update command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bg_service_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bg-service-update",
+          "markdownDescription": "Denies the bg_service_update command without any pre-configured scope."
+        },
+        {
           "description": "Enables the channel_videos command without any pre-configured scope.",
           "type": "string",
           "const": "allow-channel-videos",

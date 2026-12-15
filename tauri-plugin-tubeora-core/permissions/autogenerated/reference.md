@@ -10,6 +10,58 @@
 <tr>
 <td>
 
+`tubeora-core:allow-bg-service-stop`
+
+</td>
+<td>
+
+Enables the bg_service_stop command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`tubeora-core:deny-bg-service-stop`
+
+</td>
+<td>
+
+Denies the bg_service_stop command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`tubeora-core:allow-bg-service-update`
+
+</td>
+<td>
+
+Enables the bg_service_update command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`tubeora-core:deny-bg-service-update`
+
+</td>
+<td>
+
+Denies the bg_service_update command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `tubeora-core:allow-channel-videos`
 
 </td>

@@ -7,6 +7,8 @@ const COMMANDS: &[&str] = &[
     "video_details",
     "player_streams",
     "channel_videos",
+    "bg_service_update",
+    "bg_service_stop",
 ];
 
 fn main() {

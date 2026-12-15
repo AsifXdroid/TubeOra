@@ -83,12 +83,18 @@ impl<R: Runtime> TubeoraCore<R> {
     }
 
     /// Search YouTube for `query` with a filter chip id. Returns a `SearchDto` JSON object.
-    pub async fn search(&self, query: &str, filter: &str) -> crate::Result<Value> {
+    pub async fn search(
+        &self,
+        query: &str,
+        filter: &str,
+        next_page: Option<&str>,
+    ) -> crate::Result<Value> {
         self.call(
             "search",
             SearchPayload {
                 query: query.to_string(),
                 filter: filter.to_string(),
+                next_page: next_page.map(str::to_string),
             },
         )
         .await
@@ -130,14 +136,43 @@ impl<R: Runtime> TubeoraCore<R> {
     }
 
     /// Channel metadata + latest videos. Returns a `ChannelDto`.
-    pub async fn channel_videos(&self, id: &str) -> crate::Result<Value> {
+    pub async fn channel_videos(
+        &self,
+        id: &str,
+        next_page: Option<&str>,
+    ) -> crate::Result<Value> {
         self.call(
             "channelVideos",
-            IdPayload {
+            ChannelPayload {
                 id: id.to_string(),
+                next_page: next_page.map(str::to_string),
             },
         )
         .await
+    }
+
+    pub async fn bg_service_update(
+        &self,
+        title: &str,
+        artist: &str,
+        playing: bool,
+    ) -> crate::Result<()> {
+        let _ = self
+            .call(
+                "bgServiceUpdate",
+                BgMediaPayload {
+                    title: title.to_string(),
+                    artist: artist.to_string(),
+                    playing,
+                },
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn bg_service_stop(&self) -> crate::Result<()> {
+        let _ = self.call("bgServiceStop", EmptyPayload {}).await?;
+        Ok(())
     }
 }
 
@@ -150,6 +185,7 @@ struct QueryPayload {
 struct SearchPayload {
     query: String,
     filter: String,
+    next_page: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -158,6 +194,22 @@ struct IdPayload {
 }
 
 #[derive(Serialize)]
+struct ChannelPayload {
+    id: String,
+    next_page: Option<String>,
+}
+
+#[derive(Serialize)]
 struct HomePayload {
     next_page: Option<String>,
 }
+
+#[derive(Serialize)]
+struct BgMediaPayload {
+    title: String,
+    artist: String,
+    playing: bool,
+}
+
+#[derive(Serialize)]
+struct EmptyPayload {}

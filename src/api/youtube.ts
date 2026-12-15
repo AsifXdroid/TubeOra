@@ -1,5 +1,15 @@
 import { invoke } from '@tauri-apps/api/core'
-import { sampleChannel, sampleDetails, sampleHome, sampleSearch, sampleStreams, sampleSuggestions } from './sample'
+import {
+  sampleChannel,
+  sampleDetails,
+  sampleHome,
+  sampleMusicHome,
+  sampleMusicRecommend,
+  sampleMusicSearch,
+  sampleSearch,
+  sampleStreams,
+  sampleSuggestions,
+} from './sample'
 
 export interface VideoDto {
   id: string
@@ -35,6 +45,7 @@ export interface SearchDto {
   videos: VideoDto[]
   channels: ChannelHitDto[]
   corrected_query: string | null
+  next_page?: string | null
 }
 
 export interface VideoDetailsDto {
@@ -70,6 +81,7 @@ export interface PlayerStreamsDto {
   audio_streams: { url: string; mime: string; bitrate: number; language?: string | null; is_original?: boolean; is_default?: boolean }[]
   hls_manifest_url: string | null
   expires_in_seconds: number
+  duration_secs?: number | null
 }
 
 export interface ChannelDto {
@@ -82,6 +94,27 @@ export interface ChannelDto {
   video_count: number | null
   description: string
   videos: VideoDto[]
+  next_page?: string | null
+}
+
+export interface SongDto {
+  id: string
+  title: string
+  artist: string
+  artist_id: string | null
+  album: string | null
+  thumbnail: string | null
+  duration_secs: number | null
+  plays_text: string | null
+}
+
+export interface MusicSectionDto {
+  title: string
+  songs: SongDto[]
+}
+
+export interface MusicHomeDto {
+  sections: MusicSectionDto[]
 }
 
 /** True when running inside the Tauri shell (real core available). */
@@ -106,88 +139,313 @@ export type ExtractionBackend = 'newpipe' | 'rust'
  */
 const devBridgeRaw = !inTauri ? import.meta.env.VITE_TUBEORA_DEV_BRIDGE : undefined
 export const devBridgeUrl: string | null = devBridgeRaw ? devBridgeRaw.replace(/\/+$/, '') : null
-export const isDevBridge = devBridgeUrl !== null
+export let isDevBridge = devBridgeUrl !== null
 
-async function bridgeGet<T>(path: string): Promise<T> {
-  const res = await fetch(`${devBridgeUrl}${path}`)
-  if (!res.ok) {
-    let detail = ''
-    try {
-      const body = (await res.json()) as { error?: string }
-      detail = body.error ? `: ${body.error}` : ''
-    } catch { /* non-JSON error body */ }
-    throw new Error(`Live Lab bridge ${res.status}${detail}`)
-  }
-  return (await res.json()) as T
+const extraBridgesRaw = !inTauri ? import.meta.env.VITE_TUBEORA_FALLBACK_BRIDGES : undefined
+const extraBridgeList: string[] = extraBridgesRaw
+  ? String(extraBridgesRaw)
+      .split(',')
+      .map((s) => s.trim().replace(/\/+$/, ''))
+      .filter(Boolean)
+  : []
+
+function bridgeOrigins(): string[] {
+  const primary = devBridgeUrl ?? ''
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')
+  const list = [
+    primary,
+    ...(isLocalHost && import.meta.env.DEV ? ['http://127.0.0.1:1422', 'http://127.0.0.1:1421'] : []),
+    ...extraBridgeList,
+  ]
+  return [...new Set(list)]
 }
 
-/**
- * When not in Tauri and no dev bridge is configured (plain browser /
- * design preview), serve the bundled sample data so the UI can be
- * reviewed. Sample data is clearly labelled in the UI; inside Tauri
- * every call goes to the Rust core.
- */
+let bridgeProbePromise: Promise<boolean> | null = null
+async function hasBridge(): Promise<boolean> {
+  if (isDevBridge) return true
+  if (inTauri || !import.meta.env.DEV) return false
+  if (!bridgeProbePromise) {
+    bridgeProbePromise = (async () => {
+      for (const origin of bridgeOrigins()) {
+        try {
+          const r = await fetch(`${origin}/api/health`)
+          if (r.ok) {
+            isDevBridge = true
+            return true
+          }
+        } catch {
+          /* try next bridge */
+        }
+      }
+      bridgeProbePromise = null
+      return false
+    })()
+  }
+  return bridgeProbePromise
+}
+
+function bridgeBase(): string {
+  return devBridgeUrl ?? ''
+}
+
+async function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms))
+}
+
+async function withAutoRetry<T>(fn: () => Promise<T>, retries = 3): Promise<T> {
+  let lastErr: unknown
+  for (let i = 0; i <= retries; i++) {
+    try {
+      return await fn()
+    } catch (err) {
+      lastErr = err
+      if (i < retries) await sleep(500 * (i + 1) + (i > 0 ? 300 : 0))
+    }
+  }
+  throw lastErr
+}
+
+async function bridgeGet<T>(path: string): Promise<T> {
+  let lastErr: Error = new Error('All Live Lab bridges failed')
+  for (const origin of bridgeOrigins()) {
+    try {
+      const res = await fetch(`${origin}${path}`)
+      if (res.ok) {
+        return (await res.json()) as T
+      }
+      let detail = ''
+      try {
+        const body = (await res.json()) as { error?: string }
+        detail = body.error ? `: ${body.error}` : ''
+      } catch { /* non-JSON error body */ }
+      lastErr = new Error(`Live Lab bridge ${res.status}${detail}`)
+      // Continue falling back across other bridges on 5xx / 404.
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err))
+    }
+  }
+  throw lastErr
+}
+
 export async function searchSuggestions(query: string): Promise<string[]> {
-  if (isDevBridge) return bridgeGet<string[]>(`/api/suggestions?q=${encodeURIComponent(query)}`)
-  if (!inTauri) return sampleSuggestions(query)
-  return invoke<string[]>('search_suggestions', { query })
+  try {
+    if (await hasBridge()) return await bridgeGet<string[]>(`/api/suggestions?q=${encodeURIComponent(query)}`)
+    if (!inTauri) return sampleSuggestions(query)
+    return await invoke<string[]>('search_suggestions', { query })
+  } catch {
+    return []
+  }
 }
 
 export type SearchFilterId = 'all' | 'videos' | 'channels' | 'newest' | 'views' | 'today' | 'short' | 'long' | 'live'
 
-export async function search(query: string, filter: SearchFilterId = 'all'): Promise<SearchDto> {
-  if (isDevBridge) return bridgeGet<SearchDto>(`/api/search?q=${encodeURIComponent(query)}&filter=${filter}`)
-  if (!inTauri) return sampleSearch(query, filter)
-  return invoke<SearchDto>('search', { query, filter })
+export async function search(
+  query: string,
+  filter: SearchFilterId = 'all',
+  nextPage?: string | null,
+): Promise<SearchDto> {
+  return withAutoRetry(async () => {
+    if (await hasBridge()) {
+      const nextQ = nextPage ? `&next=${encodeURIComponent(nextPage)}` : ''
+      return bridgeGet<SearchDto>(
+        `/api/search?q=${encodeURIComponent(query)}&filter=${filter}${nextQ}`,
+      )
+    }
+    if (!inTauri) return sampleSearch(query, filter, nextPage)
+    return invoke<SearchDto>('search', { query, filter, nextPage: nextPage ?? null })
+  })
 }
 
 export async function trending(nextPage?: string | null): Promise<HomeDto> {
-  if (isDevBridge) {
-    return bridgeGet<HomeDto>(nextPage ? `/api/home?next=${encodeURIComponent(nextPage)}` : '/api/home')
-  }
-  if (!inTauri) return sampleHome(nextPage)
-  return invoke<HomeDto>('trending', { nextPage: nextPage ?? null })
+  return withAutoRetry(async () => {
+    if (await hasBridge()) {
+      return bridgeGet<HomeDto>(nextPage ? `/api/home?next=${encodeURIComponent(nextPage)}` : '/api/home')
+    }
+    if (!inTauri) return sampleHome(nextPage)
+    return invoke<HomeDto>('trending', { nextPage: nextPage ?? null })
+  })
 }
 
 export async function videoDetails(id: string): Promise<VideoDetailsDto> {
-  if (isDevBridge) return bridgeGet<VideoDetailsDto>(`/api/details?id=${encodeURIComponent(id)}`)
-  if (!inTauri) return sampleDetails(id)
-  return invoke<VideoDetailsDto>('video_details', { id })
+  return withAutoRetry(async () => {
+    if (await hasBridge()) return bridgeGet<VideoDetailsDto>(`/api/details?id=${encodeURIComponent(id)}`)
+    if (!inTauri) return sampleDetails(id)
+    return invoke<VideoDetailsDto>('video_details', { id })
+  })
 }
 
-// Fix G18: dedupe in-flight stream requests per video. React
-// StrictMode double-invokes effects in dev and the player may
-// retry while a fetch is pending; without this, /api/streams
-// fired 2–3× per load. Concurrent callers share one request;
-// the entry clears when it settles (stream URLs expire, so no
-// long-lived caching here).
 const streamsInFlight = new Map<string, Promise<PlayerStreamsDto>>()
 
-export function playerStreams(id: string): Promise<PlayerStreamsDto> {
-  const pending = streamsInFlight.get(id)
-  if (pending) return pending
-  const req = (async (): Promise<PlayerStreamsDto> => {
-    if (isDevBridge) return bridgeGet<PlayerStreamsDto>(`/api/streams?id=${encodeURIComponent(id)}`)
+export function playerStreams(id: string, fresh = false): Promise<PlayerStreamsDto> {
+  if (!fresh) {
+    const pending = streamsInFlight.get(id)
+    if (pending) return pending
+  }
+  const req = withAutoRetry(async (): Promise<PlayerStreamsDto> => {
+    if (await hasBridge()) {
+      const fbQ = fresh ? '&fallback=1' : ''
+      return bridgeGet<PlayerStreamsDto>(`/api/streams?id=${encodeURIComponent(id)}${fbQ}`)
+    }
     if (!inTauri) return sampleStreams
-    return invoke<PlayerStreamsDto>('player_streams', { id })
-  })()
-  streamsInFlight.set(id, req)
+    return invoke<PlayerStreamsDto>('player_streams', { id, preferFallback: fresh })
+  }, 1)
+  if (!fresh) streamsInFlight.set(id, req)
   const clear = () => { if (streamsInFlight.get(id) === req) streamsInFlight.delete(id) }
   req.then(clear, clear)
   return req
 }
 
-export async function channelVideos(id: string): Promise<ChannelDto> {
-  if (isDevBridge) return bridgeGet<ChannelDto>(`/api/channel?id=${encodeURIComponent(id)}`)
-  if (!inTauri) return sampleChannel(id)
-  return invoke<ChannelDto>('channel_videos', { id })
+export async function channelVideos(
+  id: string,
+  nextPage?: string | null,
+): Promise<ChannelDto> {
+  return withAutoRetry(async () => {
+    if (await hasBridge()) {
+      const nextQ = nextPage ? `&next=${encodeURIComponent(nextPage)}` : ''
+      return bridgeGet<ChannelDto>(`/api/channel?id=${encodeURIComponent(id)}${nextQ}`)
+    }
+    if (!inTauri) return sampleChannel(id, nextPage)
+    return invoke<ChannelDto>('channel_videos', { id, nextPage: nextPage ?? null })
+  })
+}
+
+export async function musicHome(seeds: string[] = []): Promise<MusicHomeDto> {
+  return withAutoRetry(async () => {
+    if (await hasBridge()) {
+      const q = seeds.length ? `?seeds=${encodeURIComponent(seeds.join(','))}` : ''
+      return bridgeGet<MusicHomeDto>(`/api/music/home${q}`)
+    }
+    if (!inTauri) return sampleMusicHome(seeds)
+    return invoke<MusicHomeDto>('music_home', { seeds: seeds.length ? seeds : null })
+  })
+}
+
+export async function musicSearch(query: string): Promise<SongDto[]> {
+  if (!query.trim()) return []
+  return withAutoRetry(async () => {
+    if (await hasBridge()) {
+      return bridgeGet<SongDto[]>(`/api/music/search?q=${encodeURIComponent(query)}`)
+    }
+    if (!inTauri) return sampleMusicSearch(query)
+    return invoke<SongDto[]>('music_search', { query })
+  })
+}
+
+export async function musicRecommend(seeds: string[]): Promise<SongDto[]> {
+  return withAutoRetry(async () => {
+    if (await hasBridge()) {
+      const q = seeds.length ? `?seeds=${encodeURIComponent(seeds.join(','))}` : ''
+      return bridgeGet<SongDto[]>(`/api/music/recommend${q}`)
+    }
+    if (!inTauri) return sampleMusicRecommend(seeds)
+    return invoke<SongDto[]>('music_recommend', { seeds: seeds.length ? seeds : null })
+  })
+}
+
+export async function bgServiceUpdate(
+  title: string,
+  artist: string,
+  playing: boolean,
+): Promise<void> {
+  if (!inTauri) return
+  try {
+    await invoke('bg_service_update', { title, artist, playing })
+  } catch {
+    /* non-fatal outside Android */
+  }
+}
+
+export async function bgServiceStop(): Promise<void> {
+  if (!inTauri) return
+  try {
+    await invoke('bg_service_stop')
+  } catch {
+    /* non-fatal outside Android */
+  }
+}
+
+export interface ProxyCapabilities {
+  has_ffmpeg: boolean
+  port: number
+}
+
+let cachedCaps: Promise<ProxyCapabilities> | null = null
+let cachedCapsAt = 0
+let proxyBridgeOrigin: string | null = null
+
+export function proxyCapabilities(): Promise<ProxyCapabilities> {
+  if (!cachedCaps || Date.now() - cachedCapsAt > 10_000) {
+    cachedCapsAt = Date.now()
+    cachedCaps = (async () => {
+      if (await hasBridge()) {
+        for (const origin of bridgeOrigins()) {
+          try {
+            const res = await fetch(`${origin}/api/capabilities`)
+            if (!res.ok) continue
+            const caps = (await res.json()) as ProxyCapabilities
+            if (caps.port > 0) {
+              proxyBridgeOrigin = origin
+              return caps
+            }
+          } catch {
+            /* try next bridge */
+          }
+        }
+        proxyBridgeOrigin = null
+        return { has_ffmpeg: false, port: 0 }
+      }
+      if (!inTauri) return { has_ffmpeg: false, port: 0 }
+      try {
+        return await invoke<ProxyCapabilities>('proxy_capabilities')
+      } catch {
+        return { has_ffmpeg: false, port: 0 }
+      }
+    })()
+  }
+  return cachedCaps
+}
+
+/** Extract a YouTube video ID if the user pasted a watch/shorts/youtu.be URL. */
+export function extractVideoId(input: string): string | null {
+  const s = input.trim()
+  if (!s) return null
+  const patterns = [
+    /[?&]v=([a-zA-Z0-9_-]{11})/,
+    /youtu\.be\/([a-zA-Z0-9_-]{11})/,
+    /youtube\.com\/(?:shorts|live|embed)\/([a-zA-Z0-9_-]{11})/,
+  ]
+  for (const re of patterns) {
+    const m = s.match(re)
+    if (m?.[1]) return m[1]
+  }
+  return null
 }
 
 /** Route a stream URL through TubeOra's local proxy (Tauri or Live Lab bridge). */
 export async function proxyUrl(url: string): Promise<string> {
-  if (isDevBridge) return `${devBridgeUrl}/api/proxy?url=${encodeURIComponent(url)}`
+  if (await hasBridge()) {
+    const caps = await proxyCapabilities()
+    if (caps.port > 0 && proxyBridgeOrigin !== null) {
+      return `${proxyBridgeOrigin}/api/proxy?url=${encodeURIComponent(url)}`
+    }
+    return url
+  }
   if (!inTauri) return url
   return invoke<string>('proxy_url', { url })
+}
+
+export async function hlsUrl(url: string): Promise<string> {
+  if (await hasBridge()) {
+    const caps = await proxyCapabilities()
+    if (caps.port > 0 && proxyBridgeOrigin !== null) {
+      return `${proxyBridgeOrigin}/api/hls?url=${encodeURIComponent(url)}`
+    }
+    return url
+  }
+  if (!inTauri) return url
+  return invoke<string>('hls_url', { url })
 }
 
 /**
@@ -257,7 +515,13 @@ export async function nativePlayerSetRect(x: number, y: number, width: number, h
  */
 export async function muxUrl(videoUrl: string, audioUrl: string, startSecs = 0): Promise<string> {
   const start = Math.max(0, startSecs)
-  if (isDevBridge) return `${devBridgeUrl}/api/mux?video=${encodeURIComponent(videoUrl)}&audio=${encodeURIComponent(audioUrl)}&start=${start.toFixed(3)}`
+  if (await hasBridge()) {
+    const caps = await proxyCapabilities()
+    if (caps.port > 0 && proxyBridgeOrigin !== null) {
+      return `${proxyBridgeOrigin}/api/mux?video=${encodeURIComponent(videoUrl)}&audio=${encodeURIComponent(audioUrl)}&start=${start.toFixed(3)}`
+    }
+    return videoUrl
+  }
   if (!inTauri) return videoUrl
   return invoke<string>('mux_url', { videoUrl, audioUrl, startSecs: start })
 }

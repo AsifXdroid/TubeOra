@@ -3,6 +3,8 @@
 package com.tubeora.core
 
 import android.app.Activity
+import android.content.Intent
+import android.os.Build
 import android.webkit.WebView
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -42,14 +44,29 @@ class QueryArgs {
     var query: String = ""
 }
 
+@InvokeArg
 class SearchArgs {
     var query: String = ""
     var filter: String? = null
+    var next_page: String? = null
 }
 
 @InvokeArg
 class IdArgs {
     var id: String = ""
+}
+
+@InvokeArg
+class ChannelArgs {
+    var id: String = ""
+    var next_page: String? = null
+}
+
+@InvokeArg
+class BgMediaArgs {
+    var title: String = ""
+    var artist: String = ""
+    var playing: Boolean = true
 }
 
 @InvokeArg
@@ -88,6 +105,12 @@ class TubeoraCorePlugin(private val activity: Activity) : Plugin(activity) {
     )
 
     private val homeStates = mutableMapOf<String, HomeState>()
+    private val searchStates = object : LinkedHashMap<String, Pair<ListExtractor<*>, Page?>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<ListExtractor<*>, Page?>>?): Boolean = size > 16
+    }
+    private val channelStates = object : LinkedHashMap<String, Pair<ListExtractor<*>, Page?>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<ListExtractor<*>, Page?>>?): Boolean = size > 16
+    }
     private var nextHomeId = 1
 
     override fun load(webView: WebView) {
@@ -110,7 +133,7 @@ class TubeoraCorePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun search(invoke: Invoke) {
         val args = invoke.parseArgs(SearchArgs::class.java)
-        run(invoke) { searchJson(args.query, args.filter ?: "all") }
+        run(invoke) { searchJson(args.query, args.filter ?: "all", args.next_page) }
     }
 
     @Command
@@ -133,19 +156,70 @@ class TubeoraCorePlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun channelVideos(invoke: Invoke) {
-        val id = invoke.parseArgs(IdArgs::class.java).id
-        run(invoke) { channelVideosJson(id) }
+        val args = invoke.parseArgs(ChannelArgs::class.java)
+        run(invoke) { channelVideosJson(args.id, args.next_page) }
     }
 
     // ------------------------------------------------------------------
     // Extraction
     // ------------------------------------------------------------------
 
-    private fun searchJson(query: String, filter: String): JSObject {
-        // Fix G8: filter chips. Videos/Channels use NewPipe's
-        // content filter; sort/date/length/live are applied to the
-        // first result page (the YouTube handler ignores sort
-        // filters, so this is the honest equivalent).
+    private fun filterSearchStreams(
+        items: List<StreamInfoItem>,
+        filter: String
+    ): List<StreamInfoItem> = when (filter) {
+        "newest" -> items.sortedByDescending { it.uploadDate?.offsetDateTime() }
+        "views" -> items.sortedByDescending { it.viewCount }
+        "today" -> items.filter {
+            val t = it.uploadDate?.offsetDateTime()
+            if (t != null) {
+                t.isAfter(java.time.OffsetDateTime.now().minusDays(1))
+            } else {
+                val txt = it.textualUploadDate?.lowercase().orEmpty()
+                txt.contains("just now") ||
+                    txt.contains("second") ||
+                    txt.contains("minute") ||
+                    txt.contains("hour")
+            }
+        }
+        "short" -> items.filter { it.duration in 1..240 }
+        "long" -> items.filter { it.duration > 1200 }
+        "live" -> items.filter { it.streamType == org.schabi.newpipe.extractor.stream.StreamType.LIVE_STREAM }
+        else -> items
+    }
+
+    private fun searchJson(query: String, filter: String, nextPage: String? = null): JSObject {
+        if (!nextPage.isNullOrEmpty()) {
+            val saved = synchronized(searchStates) { searchStates.remove(nextPage) }
+            if (saved != null) {
+                val (extractor, page) = saved
+                val pageResult = extractor.getPage(page)
+                val streams = filterSearchStreams(
+                    pageResult.items.filterIsInstance<StreamInfoItem>(),
+                    filter
+                )
+                val channels = JSONArray()
+                for (item in pageResult.items) {
+                    if (item is ChannelInfoItem) channels.put(channelHitDto(item))
+                }
+                val videos = JSONArray()
+                for (item in streams) videos.put(videoDto(item))
+                val nextTok = if (Page.isValid(pageResult.nextPage)) {
+                    synchronized(searchStates) {
+                        searchStates[nextPage] = extractor to pageResult.nextPage
+                    }
+                    nextPage
+                } else {
+                    null
+                }
+                return JSObject()
+                    .put("videos", videos)
+                    .put("channels", channels)
+                    .putOrNull("corrected_query", null)
+                    .putOrNull("next_page", nextTok)
+            }
+        }
+
         val contentFilter = when (filter) {
             "videos" -> listOf("videos")
             "channels" -> listOf("channels")
@@ -153,22 +227,13 @@ class TubeoraCorePlugin(private val activity: Activity) : Plugin(activity) {
         }
         val extractor = service().getSearchExtractor(query, contentFilter, "")
         extractor.fetchPage()
-        var streams = extractor.initialPage.items.filterIsInstance<StreamInfoItem>()
+        val streams = filterSearchStreams(
+            extractor.initialPage.items.filterIsInstance<StreamInfoItem>(),
+            filter
+        )
         val channels = JSONArray()
         for (item in extractor.initialPage.items) {
             if (item is ChannelInfoItem) channels.put(channelHitDto(item))
-        }
-        streams = when (filter) {
-            "newest" -> streams.sortedByDescending { it.uploadDate?.offsetDateTime() }
-            "views" -> streams.sortedByDescending { it.viewCount }
-            "today" -> streams.filter {
-                val t = it.uploadDate?.offsetDateTime()
-                t != null && t.isAfter(java.time.OffsetDateTime.now().minusDays(1))
-            }
-            "short" -> streams.filter { it.duration in 1..240 }
-            "long" -> streams.filter { it.duration > 1200 }
-            "live" -> streams.filter { it.streamType == org.schabi.newpipe.extractor.stream.StreamType.LIVE_STREAM }
-            else -> streams
         }
         val videos = JSONArray()
         for (item in streams) videos.put(videoDto(item))
@@ -177,10 +242,20 @@ class TubeoraCorePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (_: Exception) {
             null
         }
+        val nextTok = if (Page.isValid(extractor.initialPage.nextPage)) {
+            synchronized(searchStates) {
+                val t = "search-${nextHomeId++}"
+                searchStates[t] = extractor to extractor.initialPage.nextPage
+                t
+            }
+        } else {
+            null
+        }
         return JSObject()
             .put("videos", videos)
             .put("channels", channels)
             .putOrNull("corrected_query", corrected)
+            .putOrNull("next_page", nextTok)
     }
 
     private fun homeDiscoverPools(): MutableList<HomePool> {
@@ -387,6 +462,12 @@ class TubeoraCorePlugin(private val activity: Activity) : Plugin(activity) {
             null
         }
 
+        val duration = try {
+            extractor.length.takeIf { it > 0 }
+        } catch (_: Exception) {
+            null
+        }
+
         return JSObject()
             .putOrNull("progressive", progressive?.toJson())
             .put("video_streams", JSONArray(videoStreams.map { it.toJson() }))
@@ -394,9 +475,41 @@ class TubeoraCorePlugin(private val activity: Activity) : Plugin(activity) {
             .put("audio_streams", JSONArray(audioStreams.map { it.toJson() }))
             .putOrNull("hls_manifest_url", hlsUrl?.takeIf { it.isNotEmpty() })
             .put("expires_in_seconds", expiresInSeconds(firstUrl))
+            .putLongOrNull("duration_secs", duration)
     }
 
-    private fun channelVideosJson(id: String): JSObject {
+    private fun channelVideosJson(id: String, nextPage: String? = null): JSObject {
+        if (!nextPage.isNullOrEmpty()) {
+            val saved = synchronized(channelStates) { channelStates.remove(nextPage) }
+            if (saved != null) {
+                val (tabExtractor, page) = saved
+                val pageResult = tabExtractor.getPage(page)
+                val videos = JSONArray()
+                for (item in pageResult.items) {
+                    if (item is StreamInfoItem) videos.put(videoDto(item))
+                }
+                val nextTok = if (Page.isValid(pageResult.nextPage)) {
+                    synchronized(channelStates) {
+                        channelStates[nextPage] = tabExtractor to pageResult.nextPage
+                    }
+                    nextPage
+                } else {
+                    null
+                }
+                return JSObject()
+                    .put("id", id)
+                    .put("name", "")
+                    .putOrNull("handle", null)
+                    .putOrNull("avatar", null)
+                    .putOrNull("banner", null)
+                    .putLongOrNull("subscriber_count", null)
+                    .putLongOrNull("video_count", null)
+                    .put("description", "")
+                    .put("videos", videos)
+                    .putOrNull("next_page", nextTok)
+            }
+        }
+
         val extractor = service().getChannelExtractor(channelUrl(id))
         extractor.fetchPage()
         val url = try {
@@ -405,7 +518,11 @@ class TubeoraCorePlugin(private val activity: Activity) : Plugin(activity) {
             channelUrl(id)
         }
         val subscriberCount = extractor.subscriberCount
+        val chanId = channelIdFromUrl(url) ?: id
+        val chanName = extractor.name ?: ""
+        val chanAvatar = bestImage(extractor.avatars)
         val videos = JSONArray()
+        var nextTok: String? = null
         try {
             val tab = extractor.tabs.firstOrNull {
                 it.contentFilters.contains(ChannelTabs.VIDEOS)
@@ -414,23 +531,43 @@ class TubeoraCorePlugin(private val activity: Activity) : Plugin(activity) {
                 val tabExtractor = service().getChannelTabExtractor(tab)
                 tabExtractor.fetchPage()
                 for (item in tabExtractor.initialPage.items) {
-                    if (item is StreamInfoItem) videos.put(videoDto(item))
+                    if (item is StreamInfoItem) {
+                        val dto = videoDto(item)
+                        if (dto.isNull("channel_id") || dto.optString("channel_id").isEmpty()) {
+                            dto.put("channel_id", chanId)
+                        }
+                        if (dto.isNull("channel_name") || dto.optString("channel_name").isEmpty()) {
+                            dto.put("channel_name", chanName)
+                        }
+                        if (dto.isNull("channel_avatar") && chanAvatar != null) {
+                            dto.put("channel_avatar", chanAvatar)
+                        }
+                        videos.put(dto)
+                    }
+                }
+                if (Page.isValid(tabExtractor.initialPage.nextPage)) {
+                    nextTok = synchronized(channelStates) {
+                        val t = "chan-${nextHomeId++}"
+                        channelStates[t] = tabExtractor to tabExtractor.initialPage.nextPage
+                        t
+                    }
                 }
             }
         } catch (_: Exception) {
             // channel metadata still resolves without the videos tab
         }
         return JSObject()
-            .put("id", channelIdFromUrl(url) ?: id)
-            .put("name", extractor.name ?: "")
+            .put("id", chanId)
+            .put("name", chanName)
             .putOrNull("handle", handleFromUrl(url))
-            .putOrNull("avatar", bestImage(extractor.avatars))
+            .putOrNull("avatar", chanAvatar)
             .putOrNull("banner", bestImage(extractor.banners))
             .putLongOrNull("subscriber_count", if (subscriberCount > 0) subscriberCount else null)
             // ChannelExtractor exposes no video count in v0.27.1.
             .putOrNull("video_count", null)
             .put("description", extractor.description ?: "")
             .put("videos", videos)
+            .putOrNull("next_page", nextTok)
     }
 
     // ------------------------------------------------------------------
@@ -693,6 +830,39 @@ class TubeoraCorePlugin(private val activity: Activity) : Plugin(activity) {
         val expire = Regex("[?&]expire=(\\d+)").find(url)?.groupValues?.get(1)?.toLongOrNull()
             ?: return 0
         return maxOf(0L, expire - System.currentTimeMillis() / 1000)
+    }
+
+    @Command
+    fun bgServiceUpdate(invoke: Invoke) {
+        val args = invoke.parseArgs(BgMediaArgs::class.java)
+        val intent = Intent(activity, BackgroundMediaService::class.java).apply {
+            action = BackgroundMediaService.ACTION_UPDATE
+            putExtra(BackgroundMediaService.EXTRA_TITLE, args.title)
+            putExtra(BackgroundMediaService.EXTRA_ARTIST, args.artist)
+            putExtra(BackgroundMediaService.EXTRA_PLAYING, args.playing)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                activity.startForegroundService(intent)
+            } else {
+                activity.startService(intent)
+            }
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "failed to start background media service")
+        }
+    }
+
+    @Command
+    fun bgServiceStop(invoke: Invoke) {
+        val intent = Intent(activity, BackgroundMediaService::class.java).apply {
+            action = BackgroundMediaService.ACTION_STOP
+        }
+        try {
+            activity.stopService(intent)
+        } catch (_: Exception) {
+        }
+        invoke.resolve()
     }
 
     // JSONObject.NULL goes through the JSONObject static type: calling

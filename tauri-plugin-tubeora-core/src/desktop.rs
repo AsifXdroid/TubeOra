@@ -33,7 +33,12 @@ impl<R: Runtime> TubeoraCore<R> {
         unsupported()
     }
 
-    pub async fn search(&self, _query: &str, _filter: &str) -> crate::Result<Value> {
+    pub async fn search(
+        &self,
+        _query: &str,
+        _filter: &str,
+        _next_page: Option<&str>,
+    ) -> crate::Result<Value> {
         unsupported()
     }
 
@@ -49,7 +54,11 @@ impl<R: Runtime> TubeoraCore<R> {
         unsupported()
     }
 
-    pub async fn channel_videos(&self, _id: &str) -> crate::Result<Value> {
+    pub async fn channel_videos(
+        &self,
+        _id: &str,
+        _next_page: Option<&str>,
+    ) -> crate::Result<Value> {
         unsupported()
     }
 }

@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core'
+
 /**
  * TubeOra haptics (v3.3, 2026-12-13) — semantic feedback.
  *
@@ -73,18 +75,6 @@ function inTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 }
 
-type PluginModule = typeof import('@tauri-apps/plugin-haptics')
-
-let pluginPromise: Promise<PluginModule | null> | null = null
-
-function loadPlugin(): Promise<PluginModule | null> {
-  if (!inTauriRuntime()) return Promise.resolve(null)
-  if (!pluginPromise) {
-    pluginPromise = import('@tauri-apps/plugin-haptics').catch(() => null)
-  }
-  return pluginPromise
-}
-
 const FALLBACK: Record<HapticKind, number | number[]> = {
   tick: 8,
   click: 12,
@@ -106,22 +96,22 @@ function webVibrate(pattern: number | number[]): void {
   }
 }
 
-function pluginCall(p: PluginModule, kind: HapticKind): Promise<unknown> {
+function pluginCall(kind: HapticKind): Promise<unknown> {
   switch (kind) {
     case 'tick':
     case 'lowTick':
-      return p.selectionFeedback()
+      return invoke('plugin:haptics|selection_feedback')
     case 'click':
-      return p.impactFeedback('light')
+      return invoke('plugin:haptics|impact_feedback', { style: 'light' })
     case 'thud':
-      return p.impactFeedback('medium')
+      return invoke('plugin:haptics|impact_feedback', { style: 'medium' })
     case 'heavyClick':
-      return p.impactFeedback('heavy')
+      return invoke('plugin:haptics|impact_feedback', { style: 'heavy' })
     case 'success':
-      return p.notificationFeedback('success')
+      return invoke('plugin:haptics|notification_feedback', { type: 'success' })
     case 'warning':
     case 'doubleClick':
-      return p.notificationFeedback('warning')
+      return invoke('plugin:haptics|notification_feedback', { type: 'warning' })
   }
 }
 
@@ -140,13 +130,11 @@ function throttled(channel: string, windowMs: number): boolean {
 export function haptic(kind: HapticKind): void {
   if (!hapticsEnabled()) return
   try {
-    void loadPlugin()
-      .then((p) => {
-        if (p) return pluginCall(p, kind)
-        webVibrate(FALLBACK[kind])
-        return undefined
-      })
-      .catch(() => webVibrate(FALLBACK[kind]))
+    if (inTauriRuntime()) {
+      void pluginCall(kind).catch(() => webVibrate(FALLBACK[kind]))
+    } else {
+      webVibrate(FALLBACK[kind])
+    }
   } catch {
     webVibrate(FALLBACK[kind])
   }

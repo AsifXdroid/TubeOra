@@ -1,4 +1,10 @@
-mod stream_proxy;
+#[cfg(feature = "rust-backend")]
+pub mod engines;
+pub mod stream_proxy;
+#[cfg(all(feature = "rust-backend", not(target_os = "android")))]
+pub mod youtubejs_fallback;
+#[cfg(all(feature = "rust-backend", not(target_os = "android")))]
+pub mod ytdlp_fallback;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -6,12 +12,15 @@ use std::sync::Mutex;
 #[cfg(feature = "rust-backend")]
 use std::sync::Arc;
 
-use stream_proxy::StreamProxy;
+use stream_proxy::{has_ffmpeg, StreamProxy};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_tubeora_core::TubeoraCoreExt;
 
 #[cfg(feature = "rust-backend")]
-use youtube_core::{ChannelDto, Core, HomeDto, PlayerStreamsDto, SearchDto, VideoDetailsDto};
+use youtube_core::{
+    ChannelDto, Core, HomeDto, MusicHomeDto, PlayerStreamsDto, SearchDto, SongDto,
+    VideoDetailsDto,
+};
 
 /// DTO mirrors used only when the Rust core is compiled out
 /// (`--no-default-features`): the NewPipe router still needs the
@@ -58,6 +67,8 @@ mod dto_mirrors {
         pub videos: Vec<VideoDto>,
         pub channels: Vec<ChannelHitDto>,
         pub corrected_query: Option<String>,
+        #[serde(default)]
+        pub next_page: Option<String>,
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -94,6 +105,16 @@ mod dto_mirrors {
         pub url: String,
         pub mime: String,
         pub bitrate: u32,
+        #[serde(default)]
+        pub language: Option<String>,
+        #[serde(default = "default_true")]
+        pub is_original: bool,
+        #[serde(default = "default_true")]
+        pub is_default: bool,
+    }
+
+    fn default_true() -> bool {
+        true
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -104,6 +125,8 @@ mod dto_mirrors {
         pub audio_streams: Vec<AudioStreamDto>,
         pub hls_manifest_url: Option<String>,
         pub expires_in_seconds: u32,
+        #[serde(default)]
+        pub duration_secs: Option<u32>,
     }
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,11 +140,40 @@ mod dto_mirrors {
         pub video_count: Option<u64>,
         pub description: String,
         pub videos: Vec<VideoDto>,
+        #[serde(default)]
+        pub next_page: Option<String>,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    pub struct SongDto {
+        pub id: String,
+        pub title: String,
+        pub artist: String,
+        pub artist_id: Option<String>,
+        pub album: Option<String>,
+        pub thumbnail: Option<String>,
+        pub duration_secs: Option<u32>,
+        pub plays_text: Option<String>,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    pub struct MusicSectionDto {
+        pub title: String,
+        pub songs: Vec<SongDto>,
+    }
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    pub struct MusicHomeDto {
+        pub sections: Vec<MusicSectionDto>,
     }
 }
 
+#[cfg(all(not(feature = "rust-backend"), target_os = "android"))]
+use dto_mirrors::MusicSectionDto;
 #[cfg(not(feature = "rust-backend"))]
-use dto_mirrors::{ChannelDto, HomeDto, PlayerStreamsDto, SearchDto, VideoDetailsDto};
+use dto_mirrors::{
+    ChannelDto, HomeDto, MusicHomeDto, PlayerStreamsDto, SearchDto, SongDto, VideoDetailsDto,
+};
 
 /// Which extraction engine serves the data commands.
 /// NewPipe (Kotlin NewPipeExtractor via the tubeora-core plugin) is
@@ -191,14 +243,26 @@ fn decode_newpipe<T: serde::de::DeserializeOwned>(
     serde_json::from_value(value).map_err(|e| format!("newpipe: decode: {e}"))
 }
 
-#[cfg(feature = "rust-backend")]
-fn rust_err<T>(r: youtube_core::CoreResult<T>) -> Result<T, String> {
-    r.map_err(|e| format!("rust: {e}"))
-}
-
 #[cfg(not(feature = "rust-backend"))]
 fn rust_excluded<T>() -> Result<T, String> {
     Err("rust: Rust core excluded from this build".to_string())
+}
+
+async fn newpipe_suggestions(app: &AppHandle, query: &str) -> Result<Vec<String>, String> {
+    let value = app
+        .tubeora_core()
+        .search_suggestions(query)
+        .await
+        .map_err(|e| format!("newpipe: {e}"))?;
+    let list = match &value {
+        serde_json::Value::Object(map) => map
+            .get("suggestions")
+            .cloned()
+            .ok_or_else(|| "newpipe: decode: missing \"suggestions\"".to_string())?,
+        serde_json::Value::Array(_) => value.clone(),
+        _ => return Err("newpipe: decode: suggestions payload is not an object".to_string()),
+    };
+    serde_json::from_value(list).map_err(|e| format!("newpipe: decode: {e}"))
 }
 
 #[tauri::command]
@@ -211,51 +275,116 @@ async fn search_suggestions(
         Backend::Rust => {
             #[cfg(feature = "rust-backend")]
             {
-                rust_err(state.core.search_suggestions(&query).await)
+                let res = engines::search_suggestions(&state.core, &query).await;
+                if res.as_ref().is_ok_and(|v| !v.is_empty()) || !cfg!(target_os = "android") {
+                    return res;
+                }
+                if let Ok(np) = newpipe_suggestions(&app, &query).await {
+                    return Ok(np);
+                }
+                Ok(Vec::new())
             }
             #[cfg(not(feature = "rust-backend"))]
             {
+                if cfg!(target_os = "android") {
+                    return Ok(newpipe_suggestions(&app, &query).await.unwrap_or_default());
+                }
                 rust_excluded()
             }
         }
         Backend::NewPipe => {
-            // The plugin already unwraps Kotlin's {"suggestions": [...]}
-            // to a bare array; handle both shapes defensively so the
-            // frontend always receives Vec<String>.
-            let value = app
-                .tubeora_core()
-                .search_suggestions(&query)
-                .await
-                .map_err(|e| format!("newpipe: {e}"))?;
-            let list = match &value {
-                serde_json::Value::Object(map) => map
-                    .get("suggestions")
-                    .cloned()
-                    .ok_or_else(|| "newpipe: decode: missing \"suggestions\"".to_string())?,
-                serde_json::Value::Array(_) => value.clone(),
-                _ => return Err("newpipe: decode: suggestions payload is not an object".to_string()),
-            };
-            serde_json::from_value(list).map_err(|e| format!("newpipe: decode: {e}"))
+            if let Ok(np) = newpipe_suggestions(&app, &query).await {
+                if !np.is_empty() || query.trim().is_empty() {
+                    return Ok(np);
+                }
+            }
+            #[cfg(feature = "rust-backend")]
+            {
+                return Ok(engines::search_suggestions(&state.core, &query)
+                    .await
+                    .unwrap_or_default());
+            }
+            #[cfg(not(feature = "rust-backend"))]
+            Ok(Vec::new())
         }
     }
 }
 
 #[tauri::command]
-async fn search(app: AppHandle, state: State<'_, AppState>, query: String, filter: Option<String>) -> Result<SearchDto, String> {
+async fn search(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    query: String,
+    filter: Option<String>,
+    next_page: Option<String>,
+) -> Result<SearchDto, String> {
     let filter = filter.unwrap_or_else(|| "all".to_string());
     match current_backend(&state) {
         Backend::Rust => {
             #[cfg(feature = "rust-backend")]
             {
-                rust_err(state.core.search(&query, &filter).await)
+                match engines::search_page(&state.core, &query, &filter, next_page.as_deref()).await
+                {
+                    Ok(v) => Ok(v),
+                    Err(e) => {
+                        if cfg!(target_os = "android") && next_page.is_none() {
+                            if let Ok(fb) = decode_newpipe(
+                                app.tubeora_core().search(&query, &filter, None).await,
+                            ) {
+                                return Ok(fb);
+                            }
+                        }
+                        Err(e)
+                    }
+                }
             }
             #[cfg(not(feature = "rust-backend"))]
             {
+                if cfg!(target_os = "android") {
+                    return decode_newpipe(
+                        app.tubeora_core()
+                            .search(&query, &filter, next_page.as_deref())
+                            .await,
+                    );
+                }
                 rust_excluded()
             }
         }
         Backend::NewPipe => {
-            decode_newpipe(app.tubeora_core().search(&query, &filter).await)
+            let np = decode_newpipe::<SearchDto>(
+                app.tubeora_core()
+                    .search(&query, &filter, next_page.as_deref())
+                    .await,
+            );
+            match np {
+                Ok(v) if !v.videos.is_empty() || !v.channels.is_empty() || next_page.is_some() => {
+                    Ok(v)
+                }
+                Ok(empty) => {
+                    #[cfg(feature = "rust-backend")]
+                    {
+                        if let Ok(fb) = engines::search_page(&state.core, &query, &filter, None).await {
+                            if !fb.videos.is_empty() || !fb.channels.is_empty() {
+                                return Ok(fb);
+                            }
+                        }
+                    }
+                    Ok(empty)
+                }
+                Err(np_err) => {
+                    #[cfg(feature = "rust-backend")]
+                    {
+                        if next_page.is_none() {
+                            if let Ok(fb) =
+                                engines::search_page(&state.core, &query, &filter, None).await
+                            {
+                                return Ok(fb);
+                            }
+                        }
+                    }
+                    Err(np_err)
+                }
+            }
         }
     }
 }
@@ -270,15 +399,45 @@ async fn trending(
         Backend::Rust => {
             #[cfg(feature = "rust-backend")]
             {
-                rust_err(state.core.home_feed_page(next_page.as_deref()).await)
+                match engines::home_feed_page(&state.core, next_page.as_deref()).await {
+                    Ok(v) => Ok(v),
+                    Err(e) => {
+                        if cfg!(target_os = "android") && next_page.is_none() {
+                            if let Ok(fb) = decode_newpipe(app.tubeora_core().home_feed(None).await) {
+                                return Ok(fb);
+                            }
+                        }
+                        Err(e)
+                    }
+                }
             }
             #[cfg(not(feature = "rust-backend"))]
             {
+                if cfg!(target_os = "android") {
+                    return decode_newpipe(app.tubeora_core().home_feed(next_page.as_deref()).await);
+                }
                 rust_excluded()
             }
         }
         Backend::NewPipe => {
-            decode_newpipe(app.tubeora_core().home_feed(next_page.as_deref()).await)
+            let np = decode_newpipe::<HomeDto>(
+                app.tubeora_core().home_feed(next_page.as_deref()).await,
+            );
+            match np {
+                Ok(v) if !v.videos.is_empty() => Ok(v),
+                Ok(_) | Err(_) if next_page.is_none() => {
+                    #[cfg(feature = "rust-backend")]
+                    {
+                        if let Ok(fb) = engines::home_feed_page(&state.core, None).await {
+                            if !fb.videos.is_empty() {
+                                return Ok(fb);
+                            }
+                        }
+                    }
+                    np
+                }
+                _ => np,
+            }
         }
     }
 }
@@ -293,15 +452,40 @@ async fn video_details(
         Backend::Rust => {
             #[cfg(feature = "rust-backend")]
             {
-                rust_err(state.core.video_details(&id).await)
+                match engines::video_details(&state.core, &id).await {
+                    Ok(v) => Ok(v),
+                    Err(e) => {
+                        if cfg!(target_os = "android") {
+                            if let Ok(fb) = decode_newpipe(app.tubeora_core().video_details(&id).await) {
+                                return Ok(fb);
+                            }
+                        }
+                        Err(e)
+                    }
+                }
             }
             #[cfg(not(feature = "rust-backend"))]
             {
+                if cfg!(target_os = "android") {
+                    return decode_newpipe(app.tubeora_core().video_details(&id).await);
+                }
                 rust_excluded()
             }
         }
         Backend::NewPipe => {
-            decode_newpipe(app.tubeora_core().video_details(&id).await)
+            let np = decode_newpipe::<VideoDetailsDto>(app.tubeora_core().video_details(&id).await);
+            match np {
+                Ok(v) => Ok(v),
+                Err(np_err) => {
+                    #[cfg(feature = "rust-backend")]
+                    {
+                        if let Ok(fb) = engines::video_details(&state.core, &id).await {
+                            return Ok(fb);
+                        }
+                    }
+                    Err(np_err)
+                }
+            }
         }
     }
 }
@@ -311,21 +495,57 @@ async fn player_streams(
     app: AppHandle,
     state: State<'_, AppState>,
     id: String,
+    prefer_fallback: Option<bool>,
 ) -> Result<PlayerStreamsDto, String> {
-    match current_backend(&state) {
-        Backend::Rust => {
-            #[cfg(feature = "rust-backend")]
+    let fallback = prefer_fallback.unwrap_or(false);
+    let np_first = match current_backend(&state) {
+        Backend::NewPipe => !fallback,
+        Backend::Rust => fallback && cfg!(target_os = "android"),
+    };
+
+    if np_first {
+        let np = decode_newpipe::<PlayerStreamsDto>(app.tubeora_core().player_streams(&id).await);
+        match np {
+            Ok(v)
+                if v.progressive.is_some()
+                    || !v.video_streams.is_empty()
+                    || (!v.video_only_streams.is_empty() && !v.audio_streams.is_empty())
+                    || v.hls_manifest_url.as_deref().is_some_and(|u| !u.is_empty()) =>
             {
-                rust_err(state.core.player_streams(&id).await)
+                return Ok(v);
             }
-            #[cfg(not(feature = "rust-backend"))]
-            {
-                rust_excluded()
+            _ => {
+                #[cfg(feature = "rust-backend")]
+                {
+                    if let Ok(fb) = engines::player_streams_with_opts(&state.core, &id, fallback).await {
+                        return Ok(fb);
+                    }
+                }
+                return np;
             }
         }
-        Backend::NewPipe => {
-            decode_newpipe(app.tubeora_core().player_streams(&id).await)
+    }
+
+    #[cfg(feature = "rust-backend")]
+    {
+        match engines::player_streams_with_opts(&state.core, &id, fallback).await {
+            Ok(v) => Ok(v),
+            Err(e) => {
+                if cfg!(target_os = "android") {
+                    if let Ok(fb) = decode_newpipe(app.tubeora_core().player_streams(&id).await) {
+                        return Ok(fb);
+                    }
+                }
+                Err(e)
+            }
         }
+    }
+    #[cfg(not(feature = "rust-backend"))]
+    {
+        if cfg!(target_os = "android") {
+            return decode_newpipe(app.tubeora_core().player_streams(&id).await);
+        }
+        rust_excluded()
     }
 }
 
@@ -334,20 +554,57 @@ async fn channel_videos(
     app: AppHandle,
     state: State<'_, AppState>,
     id: String,
+    next_page: Option<String>,
 ) -> Result<ChannelDto, String> {
     match current_backend(&state) {
         Backend::Rust => {
             #[cfg(feature = "rust-backend")]
             {
-                rust_err(state.core.channel_videos(&id).await)
+                match engines::channel_videos_page(&state.core, &id, next_page.as_deref()).await {
+                    Ok(v) => Ok(v),
+                    Err(e) => {
+                        if cfg!(target_os = "android") && next_page.is_none() {
+                            if let Ok(fb) = decode_newpipe(
+                                app.tubeora_core().channel_videos(&id, None).await,
+                            ) {
+                                return Ok(fb);
+                            }
+                        }
+                        Err(e)
+                    }
+                }
             }
             #[cfg(not(feature = "rust-backend"))]
             {
+                if cfg!(target_os = "android") {
+                    return decode_newpipe(
+                        app.tubeora_core()
+                            .channel_videos(&id, next_page.as_deref())
+                            .await,
+                    );
+                }
                 rust_excluded()
             }
         }
         Backend::NewPipe => {
-            decode_newpipe(app.tubeora_core().channel_videos(&id).await)
+            let np = decode_newpipe::<ChannelDto>(
+                app.tubeora_core()
+                    .channel_videos(&id, next_page.as_deref())
+                    .await,
+            );
+            match np {
+                Ok(v) if !v.videos.is_empty() || next_page.is_some() => Ok(v),
+                _ if next_page.is_none() => {
+                    #[cfg(feature = "rust-backend")]
+                    {
+                        if let Ok(fb) = engines::channel_videos_page(&state.core, &id, None).await {
+                            return Ok(fb);
+                        }
+                    }
+                    np
+                }
+                _ => np,
+            }
         }
     }
 }
@@ -377,6 +634,20 @@ fn set_backend(state: State<'_, AppState>, backend: String) -> Result<String, St
     Ok(next.as_str().to_string())
 }
 
+#[derive(serde::Serialize)]
+struct ProxyCapabilities {
+    has_ffmpeg: bool,
+    port: u16,
+}
+
+#[tauri::command]
+async fn proxy_capabilities(state: State<'_, AppState>) -> Result<ProxyCapabilities, String> {
+    Ok(ProxyCapabilities {
+        has_ffmpeg: has_ffmpeg(),
+        port: state.proxy.port().await,
+    })
+}
+
 /// Register an upstream stream URL with the local proxy and return the
 /// 127.0.0.1 URL the <video> element should load.
 #[tauri::command]
@@ -399,6 +670,179 @@ async fn mux_url(
         .proxy
         .mux_url_for(&video_url, &audio_url, start_secs.unwrap_or(0.0))
         .await)
+}
+
+#[tauri::command]
+async fn hls_url(state: State<'_, AppState>, url: String) -> Result<String, String> {
+    Ok(state.proxy.hls_url_for(&url).await)
+}
+
+#[tauri::command]
+async fn music_home(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    seeds: Option<Vec<String>>,
+) -> Result<MusicHomeDto, String> {
+    let seed_list = seeds.unwrap_or_default();
+    #[cfg(feature = "rust-backend")]
+    {
+        if let Ok(m) = engines::music_home(&state.core, &seed_list).await {
+            return Ok(m);
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Ok(s) = decode_newpipe::<SearchDto>(
+            app.tubeora_core()
+                .search("top hit songs music", "videos", None)
+                .await,
+        ) {
+            let songs: Vec<SongDto> = s
+                .videos
+                .into_iter()
+                .filter(|v| !v.is_short && !v.is_live)
+                .map(|v| SongDto {
+                    id: v.id,
+                    title: v.title,
+                    artist: v.channel_name.unwrap_or_else(|| "Artist".to_string()),
+                    artist_id: v.channel_id,
+                    album: None,
+                    thumbnail: v.thumbnail,
+                    duration_secs: v.duration_secs,
+                    plays_text: v.published_text,
+                })
+                .collect();
+            if !songs.is_empty() {
+                return Ok(MusicHomeDto {
+                    sections: vec![MusicSectionDto {
+                        title: "Quick Picks".to_string(),
+                        songs,
+                    }],
+                });
+            }
+        }
+    }
+    let _ = (app, state, seed_list);
+    Err("music home unavailable".to_string())
+}
+
+#[tauri::command]
+async fn music_search(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<SongDto>, String> {
+    #[cfg(feature = "rust-backend")]
+    {
+        if let Ok(songs) = engines::music_search(&state.core, &query).await {
+            if !songs.is_empty() {
+                return Ok(songs);
+            }
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        let q = if query.to_lowercase().contains("song") {
+            query.clone()
+        } else {
+            format!("{query} song")
+        };
+        if let Ok(s) = decode_newpipe::<SearchDto>(
+            app.tubeora_core().search(&q, "videos", None).await,
+        ) {
+            return Ok(s
+                .videos
+                .into_iter()
+                .filter(|v| !v.is_short && !v.is_live)
+                .map(|v| SongDto {
+                    id: v.id,
+                    title: v.title,
+                    artist: v.channel_name.unwrap_or_else(|| "Artist".to_string()),
+                    artist_id: v.channel_id,
+                    album: None,
+                    thumbnail: v.thumbnail,
+                    duration_secs: v.duration_secs,
+                    plays_text: v.published_text,
+                })
+                .collect());
+        }
+    }
+    let _ = (app, state, query);
+    Ok(Vec::new())
+}
+
+#[tauri::command]
+async fn music_recommend(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    seeds: Option<Vec<String>>,
+) -> Result<Vec<SongDto>, String> {
+    let seed_list = seeds.unwrap_or_default();
+    #[cfg(feature = "rust-backend")]
+    {
+        if let Ok(songs) = engines::music_recommend(&state.core, &seed_list).await {
+            if !songs.is_empty() {
+                return Ok(songs);
+            }
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        if let Some(first) = seed_list.first() {
+            if let Ok(d) =
+                decode_newpipe::<VideoDetailsDto>(app.tubeora_core().video_details(first).await)
+            {
+                return Ok(d
+                    .recommended
+                    .into_iter()
+                    .filter(|v| !v.is_short && !v.is_live)
+                    .map(|v| SongDto {
+                        id: v.id,
+                        title: v.title,
+                        artist: v.channel_name.unwrap_or_else(|| "Artist".to_string()),
+                        artist_id: v.channel_id,
+                        album: None,
+                        thumbnail: v.thumbnail,
+                        duration_secs: v.duration_secs,
+                        plays_text: None,
+                    })
+                    .collect());
+            }
+        }
+    }
+    let _ = (app, state, seed_list);
+    Ok(Vec::new())
+}
+
+#[tauri::command]
+async fn bg_service_update(
+    app: AppHandle,
+    title: String,
+    artist: String,
+    playing: bool,
+) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        app.tubeora_core()
+            .bg_service_update(&title, &artist, playing)
+            .await
+            .map_err(|e| format!("bg_service: {e}"))?;
+    }
+    let _ = (app, title, artist, playing);
+    Ok(())
+}
+
+#[tauri::command]
+async fn bg_service_stop(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        app.tubeora_core()
+            .bg_service_stop()
+            .await
+            .map_err(|e| format!("bg_service: {e}"))?;
+    }
+    let _ = app;
+    Ok(())
 }
 
 // ---------- Native player commands (Step 2 wiring) ----------
@@ -489,8 +933,15 @@ pub fn run() {
             channel_videos,
             get_backend,
             set_backend,
+            proxy_capabilities,
             proxy_url,
             mux_url,
+            hls_url,
+            music_home,
+            music_search,
+            music_recommend,
+            bg_service_update,
+            bg_service_stop,
             player_play,
             player_pause,
             player_resume,

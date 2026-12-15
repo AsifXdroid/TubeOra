@@ -41,7 +41,7 @@ async fn main() {
     }
 
     let mut first_id: Option<String> = None;
-    match core.search("rust programming").await {
+    match core.search("rust programming", "all").await {
         Ok(s) => {
             println!("search: {} videos, {} channels", s.videos.len(), s.channels.len());
             for item in s.videos.iter().take(3) {

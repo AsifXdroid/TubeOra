@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core'
+
 /**
  * TubeOra update check — GitHub Releases (Asif, 2026-12-13).
  *
@@ -75,6 +77,7 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
     tag_name?: string
     name?: string
     body?: string
+    html_url?: string
     assets?: ReleaseAsset[]
   }
   const tag = data.tag_name ?? ''
@@ -83,14 +86,18 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
   if (!isNewer(version, current)) return null
 
   const assets = data.assets ?? []
-  const apk =
-    assets.find((a) => /\.apk$/i.test(a.name) && /arm64/i.test(a.name)) ??
-    assets.find((a) => /\.apk$/i.test(a.name))
-  if (!apk) return null
+  const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)
+  const picked = isAndroid
+    ? assets.find((a) => /\.apk$/i.test(a.name) && /arm64/i.test(a.name)) ??
+      assets.find((a) => /\.apk$/i.test(a.name))
+    : assets.find((a) => /\.(AppImage|deb|dmg|exe|msi)$/i.test(a.name))
+
+  const url = picked?.browser_download_url ?? data.html_url
+  if (!url) return null
 
   return {
     version,
-    url: apk.browser_download_url,
+    url,
     title: data.name ?? `TubeOra v${version}`,
     notes: data.body ?? '',
   }
@@ -114,8 +121,11 @@ export function markChecked(): void {
   }
 }
 
-/** Open the APK download in the system browser (Android handles install). */
+/** Open the release/APK download in the system browser. */
 export async function openUpdate(url: string): Promise<void> {
-  const { openUrl } = await import('@tauri-apps/plugin-opener')
-  await openUrl(url)
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    await invoke('plugin:opener|open_url', { url })
+    return
+  }
+  window.open(url, '_blank', 'noopener,noreferrer')
 }

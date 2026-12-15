@@ -3,6 +3,8 @@
   "description": "Default capabilities for TubeOra's main window.",
   "identifier": "default",
   "permissions": [
+    "core:default",
+    "core:app:allow-version",
     "core:event:default",
     "haptics:allow-impact-feedback",
     "haptics:allow-selection-feedback",
@@ -12,7 +14,7 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         {
-          "url": "https://github.com/AsifXdroid/TubeOra/releases/download/**"
+          "url": "https://github.com/AsifXdroid/TubeOra/releases/**"
         },
         {
           "url": "https://github.com/AsifXdroid/TubeOra/releases"

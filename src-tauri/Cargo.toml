@@ -9,6 +9,11 @@ license.workspace = true
 name = "tubeora_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[[bin]]
+name = "bridge"
+path = "src/bin/bridge.rs"
+required-features = ["rust-backend"]
+
 [features]
 default = ["rust-backend"]
 # RustyPipe extraction core. Disable for a NewPipe-only release build

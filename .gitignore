@@ -1,8 +1,10 @@
+node_modules
 node_modules/
 dist/
 target/
 dev-bridge/target/
 .lab-tmp/
+rustypipe_reports/
 src-tauri/gen/
 # App icons are generated from src-tauri/icons/icon.svg at build time
 src-tauri/icons/*.png
