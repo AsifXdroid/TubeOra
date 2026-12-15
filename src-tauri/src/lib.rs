@@ -18,7 +18,8 @@ use tauri_plugin_tubeora_core::TubeoraCoreExt;
 
 #[cfg(feature = "rust-backend")]
 use youtube_core::{
-    ChannelDto, Core, HomeDto, MusicHomeDto, PlayerStreamsDto, SearchDto, SongDto,
+    ChannelDto, Core, HomeDto, MusicHomeDto, MusicSectionDto, PlayerStreamsDto, SearchDto,
+    SongDto,
     VideoDetailsDto,
 };
 
